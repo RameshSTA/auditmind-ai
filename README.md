@@ -227,7 +227,224 @@ this README states exactly which of these can call it.
 
 ## 3. System Architecture
 
-### High-Level Architecture
+This section describes **what this repository actually runs**. It is a local Docker Compose
+stack with two application processes, two databases, a filesystem blob volume, and an
+OpenTelemetry sidecar. There is no Kubernetes, Terraform, or cloud vector store in-tree.
+
+The visual centre of the design is the **LangGraph investigation runtime**, sitting beside a
+**real RAG pipeline** (Postgres full-text + pgvector) and **fraud intelligence** (rule engine +
+ML ensemble in `apps/api`, not inside the LLM). A **human** must sign off before a finding or
+an investigation report counts.
+
+### How to read the layers
+
+| Layer | What it is in this repo | What it is not |
+|---|---|---|
+| **User / presentation** | Next.js 15 App Router workspace. The browser only calls same-origin BFF routes; a session cookie stays on the server. | A SPA that holds a JWT and calls FastAPI from the browser |
+| **API / application** | `apps/api` — one FastAPI modular monolith with eight bounded contexts and hexagonal layers | A microservice per context |
+| **AI / agent intelligence** | `services/agent-orchestrator` — Copilot (one router LLM call) **or** an 11-node LangGraph investigation | One unconstrained chat loop that “does everything” |
+| **Data** | PostgreSQL 16 + pgvector **and** Neo4j 5 as two different stores; local blob volume for files | Pinecone / Weaviate / a graph packed into Postgres |
+| **External services** | LiteLLM gateway (`primary-model` → `openai/gpt-4o`); Entra JWKS when configured | A hard-coded Anthropic SDK in the running config |
+| **Security / governance** | RS256 JWT, DB membership re-check, Postgres RLS, append-only audit log, HITL + finding confirm | RLS on Neo4j; a secrets manager; rate limiting |
+| **Observability** | structlog JSON + OTLP → Collector → Prometheus → Grafana | Apps scraping Prometheus themselves |
+| **CI/CD** | Two GitHub Actions pipelines: lint, import-linter, mypy, tests, Docker **build as a check** | Image push, deploy, or cloud IaC |
+
+### Main system architecture
+
+The twelve boxes below are the runtime map. LangGraph internals stay in the investigation
+subgraph so this picture stays readable.
+
+```mermaid
+flowchart LR
+    subgraph Presentation["User / presentation"]
+        AUD["Auditors"]
+        WEB["Next.js workspace + BFF<br/>apps/web"]
+    end
+
+    subgraph SecurityGov["Security / governance"]
+        ENTRA["Entra ID OIDC / JWKS<br/>or local register + dev-auth"]
+        HITL["Human sign-off<br/>HITL interrupt + finding confirm"]
+    end
+
+    subgraph APILayer["API / application"]
+        CORE["FastAPI modular monolith<br/>apps/api :8000"]
+    end
+
+    subgraph AILayer["AI / agent intelligence"]
+        AGENT["Copilot router + LangGraph<br/>agent-orchestrator :8001"]
+        LLM["LiteLLM gateway<br/>primary-model → gpt-4o"]
+    end
+
+    subgraph DataLayer["Data layer"]
+        PG[("PostgreSQL 16 + pgvector<br/>RLS + FTS + vectors")]
+        NEO[("Neo4j 5<br/>vendor graph")]
+        BLOB["Local blob volume<br/>evidence + PDFs"]
+    end
+
+    subgraph Observe["Observability"]
+        OTEL["OTel Collector"]
+        PROM["Prometheus"]
+        GRAF["Grafana"]
+    end
+
+    subgraph CICD["CI"]
+        GHA["GitHub Actions<br/>lint · mypy · tests · image"]
+    end
+
+    AUD -->|"session cookie"| WEB
+    WEB -->|"BFF bearer /v1"| CORE
+    WEB -->|"BFF copilot / runs"| AGENT
+    ENTRA -->|"verify RS256 JWT"| CORE
+    ENTRA -->|"verify RS256 JWT"| AGENT
+    AGENT -->|"tools: search, scan, graph, draft"| CORE
+    AGENT -->|"complete()"| LLM
+    CORE -->|"SQL + SET app.current_user_id"| PG
+    AGENT -->|"agent.messages RLS"| PG
+    CORE -->|"Cypher MERGE / traverse"| NEO
+    CORE --> BLOB
+    WEB -->|"resolve HITL / confirm finding"| HITL
+    HITL --> AGENT
+    HITL --> CORE
+    CORE -.->|"OTLP"| OTEL
+    AGENT -.->|"OTLP"| OTEL
+    OTEL --> PROM --> GRAF
+```
+
+**How a request actually moves.** The auditor never talks to Postgres, Neo4j, or LiteLLM
+directly. The UI talks to the BFF; the BFF attaches a bearer token; FastAPI or the agent
+service validates that token, re-checks engagement membership in the database, then either
+runs a use case or (for Copilot) spends one LLM call deciding what to do.
+
+### Primary audit-investigation flow
+
+This is the path the product is built around:
+
+1. **Auditor works in a panel** (documents, risk, knowledge graph, findings, investigations, Copilot).
+2. **BFF** (`apps/web/src/app/api/bff/`) uses the session cookie, mints/attaches a bearer token
+   **on the server**, and proxies to `apps/api` (`:8000`) or `agent-orchestrator` (`:8001`).
+3. **Authentication.** `shared/auth.py` verifies RS256 against a JWKS URI (`AUDITMIND_ENTRA_*` /
+   `AGENT_ENTRA_*`). Locally, if Entra env is unset, identity also supports email/password
+   register/login, and `apps/web` can publish a **dev-auth JWKS** (`docker-compose.dev-auth.yml`)
+   so the same JWT path works without a real tenant.
+4. **Authorization.** JWT `roles` are a coarse gate. Engagement access is **re-read from
+   `identity.engagement_members`**, not trusted from the token. The session then
+   `SET app.current_user_id` so **Row-Level Security** filters every engagement-scoped table.
+5. **Copilot** (`POST /v1/engagements/{id}/copilot/messages`) makes **one** router LLM call and
+   must return JSON: `"answer"` | `"action"` | `"investigate"`. Invalid JSON falls back to
+   `"answer"`. Direct answers are grounded in `copilot_reference.py` (what the platform can do
+   *today*). Actions are six real HTTP calls into `apps/api`, allowed only for the
+   `copilot_actions` tool-registry role. Investigate hands off to LangGraph.
+6. **LangGraph** gathers evidence through least-privilege tools (hybrid search, graph traverse,
+   anomaly/risk reads, finding drafts). Specialists do not call `run_risk_scan` themselves —
+   they explain scores the API already computed.
+7. **Human gate.** The graph **interrupts** at `hitl` (approve / reject / edit). Independently,
+   draft findings in `apps/api` stay drafts until an Auditor or Fraud Analyst **confirm** or
+   **reject**. Reports are generated from **confirmed** findings only.
+8. **Audit trail** is append-only: no `UPDATE`/`DELETE` grant on the events table. The agent
+   never silently publishes an official finding.
+
+```mermaid
+sequenceDiagram
+    actor Auditor
+    participant UI as CopilotPanel
+    participant Orc as agent-orchestrator
+    participant Router as CopilotChatService
+    participant API as apps/api
+    participant Graph as LangGraph runtime
+
+    Auditor->>UI: Sends a chat message
+    UI->>Orc: POST /v1/engagements/{id}/copilot/messages
+    Orc->>Router: send_message()
+    Router->>Router: One LLM call → JSON: answer / action / investigate
+    alt Direct answer
+        Router-->>UI: Grounded in copilot_reference.py
+    else One of six real actions
+        Router->>API: HTTP call (scan, score, resolve vendors, ...)
+        API-->>Router: Real result
+        Router-->>UI: Description of what actually ran
+    else Multi-step investigation
+        Router->>Graph: Hand off to the investigation graph
+        Note over Graph: guardrail_in → planner → specialists → context_engineering → evaluation → guardrail_out
+        Graph->>Graph: HITL interrupt — process may pause here
+        Auditor->>Graph: Resolve checkpoint (approve / reject / edit)
+        Graph-->>UI: report_generation output, evidence-cited
+    end
+```
+
+### LangGraph + RAG + fraud (the intelligence core)
+
+**Nine investigation roles** (`planner`, `retrieval`, `sql`, `knowledge_graph`,
+`fraud_detection`, `context_engineering`, `evaluation`, `guardrail`, `report_generation`)
+compile to **eleven nodes**: `guardrail` runs twice (in and out), and `hitl` is a checkpoint,
+not a role. A tenth enum value, `copilot_actions`, exists only for Copilot’s mutating tools
+and is not a graph node.
+
+```mermaid
+flowchart TD
+    START([START]) --> GIN[guardrail_in]
+    GIN -->|halt: prompt-injection| END1([END])
+    GIN -->|proceed| PLANNER[planner]
+    PLANNER -->|subset the plan needs| RETRIEVAL[retrieval]
+    PLANNER --> SQL[sql]
+    PLANNER --> KG[knowledge_graph]
+    PLANNER --> FRAUD[fraud_detection]
+    RETRIEVAL --> CTX[context_engineering]
+    SQL --> CTX
+    KG --> CTX
+    FRAUD --> CTX
+    CTX --> EVAL[evaluation]
+    EVAL -->|proceed| GOUT[guardrail_out]
+    EVAL -->|replan, cap AGENT_MAX_REPLANS| PLANNER
+    EVAL -->|cannot_conclude| END2([END])
+    GOUT -->|halt| END3([END])
+    GOUT -->|await_review| HITL{{hitl interrupt}}
+    HITL -->|report| REPORT[report_generation]
+    HITL -->|end| END4([END])
+    REPORT --> END5([END])
+```
+
+**RAG (two legs, not fused).** Upload → SHA-256 dedupe → parse → paragraph chunking into
+`ingestion.chunks` (generated `tsvector`) → a **separate** `POST .../embeddings` writes
+`retrieval.chunk_embeddings` (`vector(1024)`, BGE-M3 in-process, L2-normalized). Query time is
+`GET /search` (keyword) **or** `GET /search/semantic` (pgvector `<=>`). There is no
+reciprocal-rank fusion yet. Citations use chunk character offsets.
+
+**Fraud intelligence lives in `apps/api` risk, not in the LLM.** Three forensic rules
+(Benford MAD, duplicate payments, threshold / round-dollar) plus an ML ensemble (Isolation
+Forest + HDBSCAN + vendor-tenure centrality, linear weights `0.40 / 0.30 / 0.15 / 0.15`).
+The `fraud_detection` node **triages pre-computed signals**; its prompt forbids computing a
+score itself.
+
+**Honest gap on `sql`:** the node and `run_sql_template` tool exist; no `apps/api` endpoint
+currently executes a parameterized SQL template. It is a wired specialist with no live backend.
+
+### Postgres + pgvector vs Neo4j
+
+Keep these as **two stores with two isolation stories**:
+
+| Store | Holds | Isolation |
+|---|---|---|
+| **PostgreSQL 16 + pgvector** | Identity, documents, chunks, embeddings, transactions, anomalies, findings, reports, investigations, audit events, Copilot `agent.messages` | **RLS** on engagement-scoped tables; app connects as least-privilege `auditmind_app` |
+| **Neo4j 5** | Canonical vendor nodes and payment links (`MERGE`, NFKC + casefold exact match — not fuzzy) | **Application filters** (Neo4j has no RLS). Cross-engagement leakage is a code concern, tested in integration tests |
+| **Local blob volume** | Original uploads and lazily rendered PDFs | Filesystem path under `AUDITMIND_BLOB_STORAGE_ROOT`; coded as a stand-in for Azure Blob |
+
+Agent Orchestration shares the **same Postgres instance** under its own `agent` schema and
+Alembic history. The two Python packages never import each other; the agent talks to `apps/api`
+over HTTP for tools.
+
+### Human approval / sign-off
+
+Two gates, same governance idea (`approve` / `reject` / `edit`):
+
+- **Finding sign-off** in `reporting`: draft → confirm or reject (Auditor / Fraud Analyst).
+- **Investigation HITL** in LangGraph: `interrupt()` plus `interrupt_before=["hitl"]`. Today the
+  checkpointer is **`InMemorySaver`**. A process restart **drops** a run waiting for review.
+  `AsyncPostgresSaver` is the intended fix, not implemented yet.
+
+The UI’s live HITL path is Copilot `.../copilot/messages/{id}/resolve`, not a separate
+standalone agent-runs BFF (those unused proxy routes were removed).
+
+### High-level service map (bounded contexts)
 
 ```mermaid
 flowchart LR
@@ -246,16 +463,16 @@ flowchart LR
         Investigations["investigations"]
     end
 
-    subgraph Agents["services/agent-orchestrator — independent deployable"]
+    subgraph Agents["services/agent-orchestrator"]
         Copilot["Copilot chat<br/>(router LLM call)"]
-        Graph["LangGraph<br/>9-role, 11-node investigation runtime"]
+        Graph["LangGraph<br/>9 investigation roles, 11 nodes"]
         Tools["Least-privilege tool registry"]
     end
 
     subgraph Data
-        PG[("PostgreSQL 16 + pgvector<br/>RLS on every table")]
-        Neo[("Neo4j 5<br/>vendor graph")]
-        Blob[("Blob storage<br/>evidence + PDFs")]
+        PG[("PostgreSQL 16 + pgvector")]
+        Neo[("Neo4j 5")]
+        Blob[("Local blob volume")]
     end
 
     subgraph Observability
@@ -266,15 +483,154 @@ flowchart LR
 
     UI -->|bearer token, server-side| Backend
     UI -->|copilot chat| Copilot
-    Copilot -->|direct action, real HTTP call| Backend
+    Copilot -->|direct action, real HTTP| Backend
     Copilot -->|multi-step handoff| Graph
     Graph --> Tools --> Backend
     Backend --> PG
     KG --> Neo
     Ingestion --> Blob
     Reporting --> Blob
-    Backend -.traces & metrics.-> Otel --> Prom --> Graf
+    Backend -.-> Otel --> Prom --> Graf
 ```
+
+### Hexagonal layering inside `apps/api`
+
+Every bounded context follows the same one-way layering:
+
+```mermaid
+flowchart TB
+    subgraph Context["One bounded context, e.g. reporting/"]
+        direction TB
+        Interface["interface/<br/>router.py, schemas.py, dependencies.py<br/>(HTTP boundary, Pydantic validation)"]
+        Application["application/<br/>services.py<br/>(use cases, orchestration)"]
+        Domain["domain/<br/>entities.py, ports.py<br/>(business rules, no framework deps)"]
+        Infrastructure["infrastructure/<br/>models.py, repository.py<br/>(SQLAlchemy, Neo4j, filesystem)"]
+    end
+    Interface --> Application
+    Application --> Domain
+    Application --> Infrastructure
+    Infrastructure -.implements.-> Domain
+```
+
+`import-linter` enforces this in CI: `domain` cannot import `infrastructure` or `interface`;
+one context cannot reach into another context's internals. One acknowledged exception exists
+by design: `reporting`, `risk`, and `investigations` each carry their own byte-identical
+`PostgresAuditTrailRecorder` in their own `infrastructure/` layer rather than importing
+`audit_trail` — duplication in exchange for a clean dependency graph.
+
+### Request lifecycle (BFF + JWT + RLS)
+
+```mermaid
+sequenceDiagram
+    actor Auditor
+    participant Web as Next.js UI
+    participant BFF as Next.js BFF
+    participant API as apps/api
+    participant PG as PostgreSQL RLS
+
+    Auditor->>Web: e.g. confirm finding
+    Web->>BFF: fetch (same-origin, session cookie)
+    BFF->>BFF: Attach bearer token (server-side only)
+    BFF->>API: HTTP + Authorization header
+    API->>API: Validate JWT RS256 via JWKS
+    API->>API: require_engagement_member — DB re-check
+    API->>PG: SET app.current_user_id, then query
+    PG-->>API: RLS-filtered rows only
+    API-->>BFF: JSON
+    BFF-->>Web: JSON
+    Web-->>Auditor: Updated UI
+```
+
+### Backend, frontend, and data (in one place)
+
+- **Backend.** FastAPI + SQLAlchemy 2.0 async + Alembic. Contexts under
+  `apps/api/src/auditmind_api/`: `identity`, `ingestion`, `retrieval`, `risk`, `kg`,
+  `reporting`, `audit_trail`, `investigations`, plus `shared/` (settings, auth, logging,
+  telemetry, Neo4j driver, ORM base, roles). HTTP routes: [Section 11](#11-api-documentation).
+- **Frontend.** Next.js 15, TanStack Query, Tailwind. BFF under `apps/web/src/app/api/bff/`
+  proxies to both backends. No frontend test suite yet — lint and `tsc` only.
+- **Agent service.** Routes are still declared in `main.py` (not split per-context the way
+  `apps/api` is). Copilot messages are RLS-scoped to `user_id` so teammates do not see each
+  other's chats.
+
+### Deployment architecture (what `make dev` starts)
+
+```mermaid
+flowchart TB
+    subgraph Compose["docker-compose.yml — local and CI shape, not a cloud target"]
+        PG[(postgres:pgvector-pg16 :5433)]
+        Neo[(neo4j:5-community :7474 / :7687)]
+        Migrate["migrate — alembic upgrade"]
+        AgentMigrate["agent-migrate — alembic upgrade"]
+        API["api :8000"]
+        Agent["agent-orchestrator :8001"]
+        OtelC["otel-collector :4317/:4318"]
+        Prom["prometheus :9090"]
+        Graf["grafana :3001"]
+    end
+    Migrate --> API
+    AgentMigrate --> Agent
+    Migrate -.->|identity FKs first| AgentMigrate
+    API --> PG
+    Agent --> PG
+    API -.-> Neo
+    API -.-> OtelC --> Prom --> Graf
+```
+
+Compose comments in this repo state it is **local development and CI**, not a production
+deployment target. No Terraform, Bicep, or Kubernetes manifests exist. The `build-image` CI
+job builds the Docker image as a correctness check and **does not push** a registry.
+
+### Security architecture (summary)
+
+Full detail: [Section 13](#13-security).
+
+- **OIDC / Entra ID** when JWKS/issuer/audience env vars are set. Cached JWKS (60 minutes) with
+  one refresh on unknown `kid`.
+- **Two-layer authZ:** JWT roles + database membership. Tokens cannot grant an engagement the
+  DB does not currently list.
+- **RLS** with `FORCE ROW LEVEL SECURITY` on identity-sensitive tables; `engagement_id`
+  denormalized onto child rows so policies stay single-hop.
+- **BFF** so XSS in the UI cannot steal a bearer token from `localStorage`.
+- **Dev-only bypass:** if Entra env is empty, JWT validation has nothing to check against —
+  local-only posture, not a feature flag. `dev-auth.ts` ships a throwaway RS256 keypair for
+  Compose and must not be enabled outside local dev.
+
+### Observability
+
+`shared/logging.py` emits one JSON object per line (`structlog`) with `trace_id` /
+`engagement_id` / `run_id` bound via context vars. Counters include
+`auditmind.documents_ingested_total`, `auditmind.findings_created_total`,
+`auditmind.anomalies_detected_total`, `auditmind.risk_scores_computed_total`. FastAPI,
+SQLAlchemy, and outbound `httpx` are auto-instrumented. Export is OTLP gRPC to the Collector;
+the Collector remote-writes metrics to Prometheus. Grafana is pre-provisioned.
+
+### CI/CD
+
+| Pipeline | What it runs |
+|---|---|
+| `.github/workflows/ci.yml` | `apps/api`: ruff, import-linter, mypy `--strict`, unit tests, integration tests (live `pgvector` + Neo4j), Docker build |
+| `.github/workflows/ci-agent-orchestrator.yml` | Same shape for `services/agent-orchestrator` |
+| `.pre-commit-config.yaml` | Local ruff / hooks |
+
+There is no CD job. Production deploy is [Future Enhancements](#19-future-enhancements).
+
+### Honest gaps (do not read the diagrams as if these already shipped)
+
+| Topic | Reality in this repository |
+|---|---|
+| LLM default | Checked-in LiteLLM routes `primary-model` to **OpenAI GPT-4o**, not `claude-primary` |
+| `sql` specialist | Graph node + tool registry entry; **no live SQL-template API** |
+| Hybrid search | Two independent endpoints; **not fused** |
+| Agent checkpoints | **In-memory**; restart loses HITL-waiting runs |
+| Neo4j tenancy | Application-enforced, not RLS |
+| Production | Compose on a single host; **no** cloud IaC or image push |
+| Secrets / rate limits | Env vars only; no Key Vault; no limiter |
+| Frontend tests | None |
+| Embedding jobs | Synchronous on the request that triggers them |
+
+Further design notes: RAG [§8](#8-retrieval-augmented-generation-rag), fraud [§9](#9-fraud-detection--the-ml-risk-ensemble),
+schema [§12](#12-database-design), ADRs [§17](#17-architecture-decisions).
 
 ### Component Architecture
 
@@ -499,13 +855,15 @@ wrapper; they go through LiteLLM directly, per ADR-005 (see [Section 17](#17-arc
 ### Large Language Model
 
 Model access goes through **LiteLLM**, configured in `services/agent-orchestrator/config/litellm.yaml`
-and selected via the `AGENT_DEFAULT_MODEL` setting (default alias: `claude-primary`). This keeps
-the agent code provider-agnostic — switching models or providers is a config change, not a code
-change. The provider API key (e.g. `OPENAI_API_KEY`) is read directly by LiteLLM from the process
-environment and is deliberately **not** surfaced through the service's own `Settings` object, so
-it is never accidentally logged. Every LLM call in the graph uses the same client
-(`LlmClient.complete`) with the configured model and a `max_tokens` ceiling of 1024 — there is no
-per-node model or token-budget variation today.
+and selected via the `AGENT_DEFAULT_MODEL` setting (default alias: `primary-model`). In the
+checked-in gateway file that alias currently routes to `openai/gpt-4o`; `fast-model` routes to
+`openai/gpt-4o-mini`. Switching providers is still a config edit, not a code change — the Python
+nodes never import an OpenAI or Anthropic SDK. The provider credential is `AGENT_LLM_API_KEY` in
+`litellm.yaml` (`os.environ/AGENT_LLM_API_KEY`) and is deliberately **not** copied onto the
+service `Settings` object, so it is never accidentally logged. Every LLM call in the graph uses
+the same client (`LlmClient.complete`) with the configured model and a `max_tokens` ceiling of
+1024 — there is no per-node model or token-budget variation today (the `fast-model` alias exists
+in config but is not yet wired as a per-node override).
 
 ### Prompt Engineering
 
