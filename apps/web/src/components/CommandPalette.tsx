@@ -66,8 +66,8 @@ export function CommandPalette() {
   return (
     <>
       <button type="button" className="command-trigger" onClick={() => setOpen(true)}>
-        <Search size={14} strokeWidth={1.75} aria-hidden="true" />
-        <span>Jump to…</span>
+        <Search size={18} strokeWidth={1.75} aria-hidden="true" />
+        <span>Search pages in AuditMind</span>
         <span className="kbd">⌘K</span>
       </button>
 

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { Inter, JetBrains_Mono } from "next/font/google";
+import { Google_Sans_Code, Inter } from "next/font/google";
 
 import { Providers } from "@/app/providers";
 import { Avatar } from "@/components/ui";
@@ -14,9 +14,9 @@ import { getSessionPersona } from "@/server/session";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
-const jetbrainsMono = JetBrains_Mono({
+const googleSansCode = Google_Sans_Code({
   subsets: ["latin"],
-  variable: "--font-jetbrains-mono",
+  variable: "--font-mono",
   display: "swap",
 });
 
@@ -36,7 +36,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable}`}
+      className={`${inter.variable} ${googleSansCode.variable}`}
       // THEME_INIT_SCRIPT sets `data-theme` on this element before React hydrates, from
       // localStorage the server can't see — an intentional, expected mismatch between what the
       // server rendered and what's in the DOM by the time React hydrates, not a real bug for
@@ -49,44 +49,49 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
       <body className="app-body">
-        <header className="topbar">
-          <div className="shell">
-            <Link href={persona ? "/engagements" : "/"}>
-              <Logo />
-            </Link>
-            {persona ? <CommandPalette /> : null}
-            <div className="flex-1" />
-            {persona ? (
-              <div className="who">
-                <Avatar name={persona.displayName} />
-                <span>
-                  {persona.displayName}
-                  <span className="mono ml-2 text-ink-muted">{persona.tokenRoles.join(", ")}</span>
-                </span>
-                <form action="/api/auth/logout" method="post">
-                  <button className="btn px-2.5 py-1.5" type="submit">
-                    Sign out
-                  </button>
-                </form>
-              </div>
-            ) : (
-              <Link href="/login" className="btn btn-primary px-3.5 py-1.5">
-                Sign in
-              </Link>
-            )}
-          </div>
-        </header>
-        <div className="app-main-row">
+        <div className="app-frame">
           {persona ? <Sidebar /> : null}
-          <main className="main-content">
-            <div className="shell py-10 pb-16">
-              <Providers>
-                <PageTransition>{children}</PageTransition>
-              </Providers>
-            </div>
-          </main>
+          <div className="app-column">
+            <header className="topbar">
+              <div className="topbar-inner">
+                <Link href={persona ? "/engagements" : "/"} className="hover:no-underline">
+                  <Logo />
+                </Link>
+                <div className="flex flex-1 justify-center px-4">
+                  {persona ? <CommandPalette /> : null}
+                </div>
+                {persona ? (
+                  <div className="who">
+                    <span className="who-meta">
+                      <span className="block text-[13px] text-ink">{persona.displayName}</span>
+                      <span className="block text-[11px] text-ink-muted">
+                        {persona.tokenRoles.join(", ")}
+                      </span>
+                    </span>
+                    <Avatar name={persona.displayName} />
+                    <form action="/api/auth/logout" method="post">
+                      <button className="btn h-9 px-4" type="submit">
+                        Sign out
+                      </button>
+                    </form>
+                  </div>
+                ) : (
+                  <Link href="/login" className="btn btn-primary hover:no-underline">
+                    Sign in
+                  </Link>
+                )}
+              </div>
+            </header>
+            <main className="main-content">
+              <div className="shell py-8 pb-16">
+                <Providers>
+                  <PageTransition>{children}</PageTransition>
+                </Providers>
+              </div>
+            </main>
+            <Footer />
+          </div>
         </div>
-        <Footer />
       </body>
     </html>
   );

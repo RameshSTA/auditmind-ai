@@ -1,8 +1,8 @@
 import type { Config } from "tailwindcss";
 
 /**
- * Minimal design tokens — a restrained, near-monochrome palette: black/white/gray carries the
- * interface, color is spent only where it's load-bearing (risk severity). This file is the
+ * Material 3 / Gemini-style design tokens — tonal neutral surfaces and one blue primary role;
+ * color is otherwise spent only where it's load-bearing (risk severity). This file is the
  * single source of truth for the values themselves.
  */
 const config: Config = {
@@ -64,7 +64,10 @@ const config: Config = {
         line: "rgb(var(--line) / <alpha-value>)",
         "line-strong": "rgb(var(--line-strong) / <alpha-value>)",
         paper: "rgb(var(--paper) / <alpha-value>)",
-        surface: "rgb(var(--surface) / <alpha-value>)",
+        surface: {
+          DEFAULT: "rgb(var(--surface) / <alpha-value>)",
+          high: "rgb(var(--surface-high) / <alpha-value>)",
+        },
         risk: {
           critical: "rgb(var(--risk-critical) / <alpha-value>)",
           "critical-bg": "rgb(var(--risk-critical-bg) / <alpha-value>)",
@@ -75,10 +78,15 @@ const config: Config = {
           low: "rgb(var(--risk-low) / <alpha-value>)",
           "low-bg": "rgb(var(--risk-low-bg) / <alpha-value>)",
         },
-        // The topbar's masthead color (globals.css's `.topbar`) — deliberately invariant across
-        // light/dark theme, same reasoning as the risk tones: it's brand identity, not a surface
-        // that should flip with the reader's theme preference.
-        brand: "rgb(var(--brand) / <alpha-value>)",
+        // Material 3 primary role and its container — the single accent hue of the interface.
+        brand: {
+          DEFAULT: "rgb(var(--brand) / <alpha-value>)",
+          container: "rgb(var(--brand-container) / <alpha-value>)",
+        },
+        "on-brand": {
+          DEFAULT: "rgb(var(--on-brand) / <alpha-value>)",
+          container: "rgb(var(--on-brand-container) / <alpha-value>)",
+        },
       },
       fontFamily: {
         // Self-hosted via next/font/google in layout.tsx (--font-inter / --font-jetbrains-mono) —
@@ -94,10 +102,10 @@ const config: Config = {
           "Arial",
           "sans-serif",
         ],
-        mono: ["var(--font-jetbrains-mono)", "Menlo", "Consolas", "monospace"],
+        mono: ["var(--font-mono)", "Menlo", "Consolas", "monospace"],
       },
       borderRadius: {
-        DEFAULT: "6px",
+        DEFAULT: "8px",
       },
     },
   },

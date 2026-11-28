@@ -23,11 +23,11 @@ export function LoginForm({
 
   return (
     <div className="mx-auto mt-6 max-w-[440px]">
-      <div className="card p-0 overflow-hidden">
+      <div className="overflow-hidden rounded-[28px] border border-line-strong bg-paper">
         <div className="flex border-b border-line">
           <button
             type="button"
-            className={`flex-1 py-3 text-sm font-medium ${mode === "signin" ? "border-b-2 border-ink text-ink" : "text-ink-secondary"}`}
+            className={`flex-1 py-3 text-sm font-medium ${mode === "signin" ? "border-b-[3px] border-brand text-brand" : "text-ink-secondary"}`}
             style={mode === "signin" ? { marginBottom: "-1px" } : undefined}
             onClick={() => setMode("signin")}
           >
@@ -35,7 +35,7 @@ export function LoginForm({
           </button>
           <button
             type="button"
-            className={`flex-1 py-3 text-sm font-medium ${mode === "create" ? "border-b-2 border-ink text-ink" : "text-ink-secondary"}`}
+            className={`flex-1 py-3 text-sm font-medium ${mode === "create" ? "border-b-[3px] border-brand text-brand" : "text-ink-secondary"}`}
             style={mode === "create" ? { marginBottom: "-1px" } : undefined}
             onClick={() => setMode("create")}
           >

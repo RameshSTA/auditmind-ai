@@ -7,7 +7,7 @@
  */
 export function Footer() {
   return (
-    <footer className="site-footer bg-surface">
+    <footer className="site-footer bg-paper">
       <div className="shell flex flex-wrap items-center justify-between gap-3 py-6">
         <span className="muted">AuditMind AI — Enterprise Agentic AI Audit Intelligence Platform</span>
         <div className="flex items-center gap-5">

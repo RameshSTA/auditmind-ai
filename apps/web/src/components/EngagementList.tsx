@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Briefcase } from "lucide-react";
 
 import { bffGet } from "@/lib/client-api";
 import type { Membership } from "@/lib/types";
@@ -36,16 +36,21 @@ export function EngagementList() {
     <div className="grid gap-3">
       {data.map((m) => (
         <Link key={m.engagement_id} href={`/engagements/${m.engagement_id}`} className="workspace-card">
-          <div>
-            <div className="kicker">Engagement · Your role: {m.role}</div>
-            <div className="mt-1 text-lg font-semibold text-ink">{m.name}</div>
+          <div className="flex min-w-0 items-center gap-4">
+          <span className="workspace-card-icon">
+            <Briefcase size={20} strokeWidth={1.75} aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <div className="kicker">Your role: {m.role}</div>
+            <div className="mt-0.5 text-lg font-medium text-ink">{m.name}</div>
             <p className="muted mt-1">
               Evidence, findings, risk &amp; fraud detection, reports, and AI Copilot for this
               engagement.
             </p>
           </div>
+          </div>
           <span className="workspace-card-cta">
-            Open workspace
+            Open
             <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
           </span>
         </Link>

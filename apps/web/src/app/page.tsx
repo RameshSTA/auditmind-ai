@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { LogoMark } from "@/components/Logo";
+import { Sparkle } from "@/components/Logo";
 import { getSessionPersona } from "@/server/session";
 
 const CAPABILITIES = [
@@ -36,53 +36,49 @@ export default async function LandingPage() {
   if (persona) redirect("/engagements");
 
   return (
-    <div className="mx-auto max-w-3xl">
-      <section className="py-10 text-center">
-        <div
-          className="fade-in-up mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-line-strong"
-          style={{ "--stagger": "0ms" } as React.CSSProperties}
-        >
-          <LogoMark size={28} />
+    <div className="mx-auto max-w-[880px]">
+      <section className="py-12 text-center sm:py-20">
+        <div className="fade-in-up flex justify-center" style={{ "--stagger": "0ms" } as React.CSSProperties}>
+          <Sparkle size={44} />
         </div>
-        <p className="fade-in-up kicker mt-4" style={{ "--stagger": "60ms" } as React.CSSProperties}>
-          Audit intelligence platform
-        </p>
         <h1
-          className="fade-in-up mt-2 text-3xl"
-          style={{ "--stagger": "120ms" } as React.CSSProperties}
+          className="hero-greeting fade-in-up mt-6"
+          style={{ "--stagger": "80ms" } as React.CSSProperties}
         >
-          AuditMind AI
+          <span className="ai-gradient-text">Audit every transaction.</span>
+          <br />
+          <span className="text-ink">Sign off on every finding.</span>
         </h1>
         <p
-          className="lede fade-in-up mx-auto mt-3 max-w-[56ch] text-base"
-          style={{ "--stagger": "180ms" } as React.CSSProperties}
+          className="fade-in-up mx-auto mt-5 max-w-[58ch] text-[17px] text-ink-secondary"
+          style={{ "--stagger": "160ms" } as React.CSSProperties}
         >
-          Full-population evidence review, AI-assisted risk scoring, and fraud detection — with
-          every finding traceable back to its source evidence and every AI draft signed off by a
+          AuditMind is an agentic audit platform: full-population evidence review, AI-assisted risk
+          scoring and fraud detection — with every finding cited to its source and approved by a
           human before it counts.
         </p>
         <div
-          className="fade-in-up mt-6 flex items-center justify-center gap-3"
+          className="fade-in-up mt-8 flex items-center justify-center gap-3"
           style={{ "--stagger": "240ms" } as React.CSSProperties}
         >
-          <Link href="/login?intent=create" className="btn btn-primary px-6 py-2.5 text-sm">
-            Create account
+          <Link href="/login?intent=create" className="btn btn-primary h-12 px-7 text-[15px] hover:no-underline">
+            Get started
           </Link>
-          <Link href="/login" className="btn px-6 py-2.5 text-sm">
+          <Link href="/login" className="btn h-12 px-7 text-[15px] hover:no-underline">
             Sign in
           </Link>
         </div>
       </section>
 
-      <section className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <section className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {CAPABILITIES.map((c, i) => (
           <div
             key={c.title}
             className="card fade-in-up"
             style={{ "--stagger": `${300 + i * 60}ms` } as React.CSSProperties}
           >
-            <div className="font-semibold">{c.title}</div>
-            <p className="muted mt-1.5">{c.body}</p>
+            <div className="text-[16px] font-medium">{c.title}</div>
+            <p className="muted mt-2">{c.body}</p>
           </div>
         ))}
       </section>

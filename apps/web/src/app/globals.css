@@ -3,61 +3,64 @@
 @tailwind utilities;
 
 /*
- * Minimal design system — near-monochrome, generous whitespace, hairline dividers instead of
- * boxed cards, color spent only where it's load-bearing (risk severity). See tailwind.config.ts
- * for the token definitions.
+ * AuditMind design system — modelled on Google's Material 3 / Gemini design language:
+ * tonal surfaces instead of hairline boxes, fully rounded (pill) controls, a single blue primary,
+ * a blue→violet→rose "AI" gradient reserved for AI moments (greeting, sparkle mark, thinking state),
+ * and color otherwise spent only where it's load-bearing (risk severity).
  *
- * Component classes are defined here via @apply rather than inlined per-component, so every page
- * re-themes from one file — the same "one place, not scattered" discipline the backend applies to
- * its own shared modules.
+ * Every value is a space-separated "R G B" triplet (no `rgb()`, no commas) — the format Tailwind's
+ * `rgb(var(--x) / <alpha-value>)` color definition (tailwind.config.ts) needs for opacity modifiers
+ * like `ring-ink/10`. Hex strings here would silently break every `/NN` utility.
  */
-
-/* Every value is space-separated "R G B" (no `rgb()`, no commas) — the format Tailwind's
-   `rgb(var(--x) / <alpha-value>)` color definition (tailwind.config.ts) needs to support opacity
-   modifiers like `ring-ink/10`. A plain hex or `rgb(...)` string here compiles but silently breaks
-   every `/NN` opacity utility (confirmed: `ring-ink/10` failed the production build with "the
-   class does not exist" the first time these were hex strings) — this triplet format is required,
-   not a style preference. */
 :root {
-  --ink: 13 13 13;
-  --ink-secondary: 110 110 128;
-  --ink-muted: 142 142 160;
-  --line: 236 236 236;
-  --line-strong: 229 229 229;
-  --paper: 255 255 255;
-  --surface: 250 250 250;
-  --risk-critical: 217 48 37;
-  --risk-critical-bg: 253 236 234;
-  --risk-high: 184 134 11;
-  --risk-high-bg: 251 243 221;
-  --risk-medium: 184 134 11;
-  --risk-medium-bg: 251 243 221;
-  --risk-low: 26 127 55;
-  --risk-low-bg: 233 247 238;
-  /* The topbar masthead — a deliberate, invariant brand color (not part of the near-monochrome
-     content palette below it), the same "colored top bar over a neutral workspace" pattern
-     enterprise consoles like Docker Desktop and Vertex AI use so the chrome always reads as
-     "platform" while the content underneath stays calm and readable. */
-  --brand: 30 64 175;
+  --ink: 31 31 31; /* on-surface #1F1F1F */
+  --ink-secondary: 68 71 70; /* on-surface-variant #444746 */
+  --ink-muted: 116 119 117; /* outline #747775 */
+  --line: 225 227 225; /* outline-variant (soft) */
+  --line-strong: 196 199 197; /* outline-variant #C4C7C5 */
+  --paper: 255 255 255; /* surface */
+  --surface: 240 244 249; /* surface-container #F0F4F9 */
+  --surface-high: 233 238 246; /* surface-container-high #E9EEF6 */
+  --brand: 11 87 208; /* primary #0B57D0 */
+  --on-brand: 255 255 255;
+  --brand-container: 211 227 253; /* primary-container #D3E3FD */
+  --on-brand-container: 4 30 73; /* #041E49 */
+  --risk-critical: 179 38 30;
+  --risk-critical-bg: 252 232 230;
+  --risk-high: 176 96 0;
+  --risk-high-bg: 254 239 195;
+  --risk-medium: 176 96 0;
+  --risk-medium-bg: 254 239 195;
+  --risk-low: 20 108 46;
+  --risk-low-bg: 230 244 234;
+  --ai-gradient: linear-gradient(90deg, #4285f4 0%, #9b72cb 45%, #d96570 100%);
+  --elev-1: 0 1px 2px rgba(60, 64, 67, 0.3), 0 1px 3px 1px rgba(60, 64, 67, 0.15);
+  --elev-2: 0 1px 2px rgba(60, 64, 67, 0.3), 0 2px 6px 2px rgba(60, 64, 67, 0.15);
 }
 
-/* Dark theme (Settings' toggle, SettingsPanel.tsx) — only the neutral surface/text/line tokens
-   flip; the four risk-severity colors stay fixed across both themes (they're already saturated
-   enough to read on either background, and severity is the one place this palette spends color
-   deliberately — keeping it invariant means "critical" always means the same red regardless of
-   theme, never a second thing to keep in sync). */
 [data-theme="dark"] {
-  --ink: 242 242 240;
-  --ink-secondary: 168 168 156;
-  --ink-muted: 122 122 112;
-  --line: 42 42 38;
-  --line-strong: 58 58 52;
-  --paper: 18 18 16;
-  --surface: 26 26 23;
-  --risk-critical-bg: 58 26 22;
-  --risk-high-bg: 51 44 18;
-  --risk-medium-bg: 51 44 18;
-  --risk-low-bg: 20 38 28;
+  --ink: 227 227 227;
+  --ink-secondary: 196 199 197;
+  --ink-muted: 142 145 143;
+  --line: 52 55 58;
+  --line-strong: 68 71 70;
+  --paper: 19 19 20; /* #131314 */
+  --surface: 30 31 32; /* #1E1F20 */
+  --surface-high: 40 42 44; /* #282A2C */
+  --brand: 168 199 250; /* #A8C7FA */
+  --on-brand: 6 46 111;
+  --brand-container: 31 55 96;
+  --on-brand-container: 211 227 253;
+  --risk-critical: 242 139 130;
+  --risk-critical-bg: 65 14 11;
+  --risk-high: 253 214 99;
+  --risk-high-bg: 60 45 6;
+  --risk-medium: 253 214 99;
+  --risk-medium-bg: 60 45 6;
+  --risk-low: 129 201 149;
+  --risk-low-bg: 13 50 28;
+  --elev-1: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --elev-2: 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
 @layer base {
@@ -69,8 +72,6 @@
   body {
     @apply bg-paper text-ink font-sans antialiased;
     line-height: 1.6;
-    /* Lets native form controls, scrollbars, etc. pick a matching light/dark rendering — the one
-       piece of theming Tailwind utility classes can't reach. */
     color-scheme: light;
   }
   [data-theme="dark"] body {
@@ -81,17 +82,17 @@
   h2,
   h3,
   h4 {
-    @apply m-0 font-semibold text-ink tracking-tight;
+    @apply m-0 text-ink;
+    font-weight: 500;
+    letter-spacing: -0.01em;
   }
-  /* Every panel title is an h2, every in-panel subsection title is an h3 — this was previously
-     set per-instance (`style={{ fontSize: "1.2rem" }}`, 20 call sites; `"1rem"`, 6 call sites),
-     which is exactly the kind of drift a shared heading scale exists to prevent. Sizing lives here
-     once; call sites only ever control spacing around a heading, never its size. */
   h1 {
-    @apply text-2xl;
+    @apply text-[28px] leading-tight;
+    font-weight: 400;
   }
   h2 {
-    @apply text-xl;
+    @apply text-[22px] leading-snug;
+    font-weight: 400;
   }
   h3 {
     @apply text-base;
@@ -103,184 +104,238 @@
   a:hover {
     @apply underline;
   }
+
+  ::selection {
+    background: rgb(var(--brand-container));
+    color: rgb(var(--on-brand-container));
+  }
 }
 
 @layer components {
   .kicker {
-    @apply text-xs font-medium uppercase tracking-wide text-ink-muted;
+    @apply text-xs font-medium tracking-wide text-ink-muted;
   }
 
   .shell {
     @apply mx-auto max-w-3xl px-6;
   }
 
-  /* Every panel's top-level section stack (previously `style={{ display: "grid", gap: "1.8rem" }}`
-     inlined at 9 separate call sites) — the vertical rhythm between a panel's major sections. */
   .panel-stack {
-    @apply grid gap-7;
+    @apply grid gap-8;
   }
 
-  /* A panel's title + trailing action(s) on one line (e.g. "Vendor — network" + a Close button) —
-     previously `style={{ display: "flex", alignItems: "baseline", gap: "0.8rem", flexWrap: "wrap" }}`
-     at 8 call sites. */
   .panel-header-row {
     @apply flex flex-wrap items-baseline gap-3;
   }
 
-  /* A panel's intro paragraph under its h2 — previously `className="muted" style={{ maxWidth:
-     "68ch" }}` at 15 call sites, the platform's standard prose measure for a one-paragraph
-     explanation of what the panel does. Same text treatment as `.muted` (kept in sync manually —
-     see that rule below), plus the measure constraint. */
   .lede {
     @apply max-w-[68ch] text-sm text-ink-secondary;
   }
 
-  /* The masthead — solid brand color, deliberately the one place in the product that isn't
-     near-monochrome (see --brand's comment above). No hairline rule under it; separation comes
-     from a soft elevation shadow instead, per the "no horizontal line in header/footer" design
-     instruction. Every child below opts INTO white/translucent-white explicitly — nothing here
-     relies on inheritance alone, so a child added later doesn't silently render dark-on-dark. */
-  .topbar {
-    @apply relative z-10 bg-brand;
-    box-shadow: 0 1px 3px rgba(13, 13, 13, 0.16);
+  /* ---------- AI accents ---------- */
+  .ai-gradient-text {
+    background: var(--ai-gradient);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
-  .topbar .shell {
-    @apply flex items-center gap-3 py-3.5;
-    max-width: none;
-    padding-left: 1.5rem;
-    padding-right: 1.75rem;
+  .ai-sparkle {
+    @apply inline-flex flex-shrink-0;
   }
 
+  /* ---------- App frame: full-height sidebar + content column (Gemini layout) ---------- */
+  .app-body {
+    @apply min-h-screen;
+  }
+  .app-frame {
+    @apply flex min-h-screen;
+  }
+  .app-column {
+    @apply flex min-w-0 flex-1 flex-col;
+  }
+
+  .topbar {
+    @apply sticky top-0 z-20 bg-paper/90 backdrop-blur;
+  }
+  .topbar-inner {
+    @apply flex h-16 items-center gap-3 px-4 sm:px-6;
+  }
   .brand {
-    @apply text-[17px] font-semibold tracking-tight text-ink;
+    @apply text-[20px] font-normal tracking-tight text-ink;
   }
-  .topbar .brand {
-    @apply text-white;
+  .brand-badge {
+    @apply ml-1.5 rounded-full bg-brand-container px-2 py-0.5 text-[11px] font-medium text-on-brand-container;
   }
-  .topbar a {
-    color: white;
+  .who {
+    @apply flex items-center gap-2 text-[13px] text-ink-secondary;
   }
-  .topbar .who {
-    @apply text-white/90;
-  }
-  .topbar .who .mono {
-    @apply text-white/60;
-  }
-  /* Buttons on the masthead read as translucent-white chips, except `.btn-primary` (the signed-out
-     "Sign in" pill) which goes fully solid white-on-brand — the one clear call-to-action in the
-     bar, the same treatment Docker Desktop's own "Sign in" button gets. */
-  .topbar .btn {
-    @apply border-white/25 bg-white/10 text-white;
-  }
-  .topbar .btn:hover {
-    @apply bg-white/20;
-  }
-  .topbar .btn-primary {
-    @apply border-white bg-white text-brand;
-  }
-  .topbar .btn-primary:hover {
-    @apply bg-white/90;
-  }
-  .topbar .avatar {
-    @apply bg-white/15 text-white;
+  .who-meta {
+    @apply hidden text-right leading-tight md:block;
   }
 
   .avatar {
-    @apply inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-ink text-[12px] font-semibold text-paper;
+    @apply inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-brand text-[13px] font-medium text-on-brand;
   }
 
-  /* App shell: fixed sidebar rail + fluid main column. */
-  .app-body {
-    @apply flex min-h-screen flex-col;
+  .icon-btn {
+    @apply inline-flex h-10 w-10 flex-shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-secondary;
+    transition: background-color 120ms ease;
   }
-  .app-main-row {
-    @apply flex flex-1;
+  .icon-btn:hover {
+    @apply bg-ink/[0.08];
+  }
+  .icon-btn:disabled {
+    @apply cursor-not-allowed opacity-40;
   }
 
+  /* ---------- Sidebar (Gemini navigation drawer) ---------- */
   .sidebar {
-    @apply flex flex-shrink-0 flex-col bg-surface;
-    width: 232px;
-    transition: width 150ms ease;
+    @apply sticky top-0 hidden h-screen flex-shrink-0 flex-col bg-surface md:flex;
+    width: 272px;
+    transition: width 200ms cubic-bezier(0.2, 0, 0, 1);
   }
   .sidebar-collapsed {
-    width: 60px;
+    width: 72px;
+  }
+  .sidebar-head {
+    @apply flex h-16 items-center px-4;
   }
   .sidebar-toggle {
-    @apply m-2 flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center self-end rounded text-ink-secondary;
+    @apply icon-btn;
   }
-  .sidebar-toggle:hover {
-    @apply bg-line;
+  .sidebar-new {
+    @apply mx-3 mb-3 mt-1 flex h-10 items-center gap-3 rounded-full bg-surface-high px-4 text-[14px] font-medium text-ink-secondary no-underline;
+    transition: background-color 120ms ease;
+  }
+  .sidebar-collapsed .sidebar-new {
+    @apply mx-auto w-10 justify-center px-0;
+  }
+  a.sidebar-new:hover {
+    @apply bg-line-strong/50 no-underline;
   }
   .sidebar-nav {
-    @apply flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-4;
+    @apply flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-4;
   }
   .sidebar-group-label {
-    @apply mb-1 mt-4 h-4 px-2.5 text-[11px] font-medium uppercase tracking-wide text-ink-muted;
+    @apply mb-1 mt-5 h-5 truncate px-4 text-[13px] font-medium text-ink;
+  }
+  .sidebar-collapsed .sidebar-group-label {
+    @apply mx-auto my-3 h-px w-6 bg-line-strong p-0;
   }
 
   .nav-item {
-    @apply flex items-center gap-2.5 rounded px-2.5 py-2 text-[13px] font-medium text-ink-secondary;
+    @apply flex h-10 items-center gap-3 truncate rounded-full px-4 text-[14px] text-ink-secondary;
+    transition: background-color 120ms ease;
+  }
+  .sidebar-collapsed .nav-item {
+    @apply mx-auto w-10 justify-center px-0;
   }
   a.nav-item:hover {
-    @apply bg-line text-ink no-underline;
+    @apply bg-ink/[0.06] text-ink no-underline;
   }
-  .nav-item-active {
-    @apply bg-paper text-ink shadow-sm;
+  .nav-item-active,
+  a.nav-item-active:hover {
+    @apply bg-brand-container font-medium text-on-brand-container;
   }
   .nav-item-disabled {
     @apply cursor-default text-ink-muted opacity-60;
   }
   .nav-item-badge {
-    @apply ml-auto rounded-full bg-line px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-ink-muted;
+    @apply ml-auto rounded-full bg-line px-1.5 py-0.5 text-[10px] font-medium text-ink-muted;
   }
 
   .main-content {
     @apply flex-1 overflow-x-hidden;
   }
   .main-content .shell {
-    max-width: 900px;
+    max-width: 960px;
   }
 
   .site-footer .shell {
     max-width: none;
-    padding-left: 1.5rem;
-    padding-right: 1.5rem;
   }
 
-  .who {
-    @apply flex items-center gap-3 text-[13px] text-ink-secondary;
+  /* ---------- Home: Gemini-style greeting + prompt box ---------- */
+  .hero-greeting {
+    @apply text-[40px] leading-[1.15] sm:text-[48px];
+    font-weight: 500;
+    letter-spacing: -0.02em;
+  }
+  .hero-sub {
+    @apply text-[32px] leading-[1.2] text-ink-muted sm:text-[40px];
+    font-weight: 400;
+    letter-spacing: -0.02em;
   }
 
+  .prompt-box {
+    @apply rounded-[28px] bg-surface p-2 pl-5;
+    transition:
+      box-shadow 150ms ease,
+      background-color 150ms ease;
+  }
+  .prompt-box:focus-within {
+    @apply bg-paper;
+    box-shadow: var(--elev-2);
+  }
+  .prompt-input {
+    @apply block w-full resize-none border-0 bg-transparent py-3 pr-2 text-[16px] text-ink outline-none placeholder:text-ink-muted;
+  }
+  .prompt-toolbar {
+    @apply flex items-center gap-1;
+  }
+  .prompt-select {
+    @apply h-9 cursor-pointer rounded-full border-0 bg-transparent pl-3 pr-8 text-[13px] font-medium text-ink-secondary outline-none;
+  }
+  .prompt-select:hover {
+    @apply bg-ink/[0.06];
+  }
+  .send-btn {
+    @apply inline-flex h-10 w-10 flex-shrink-0 cursor-pointer items-center justify-center rounded-full bg-brand text-on-brand;
+    transition:
+      opacity 120ms ease,
+      background-color 120ms ease;
+  }
+  .send-btn:disabled {
+    @apply cursor-not-allowed bg-transparent text-ink-muted;
+  }
+
+  .suggestion-chip {
+    @apply flex cursor-pointer items-start gap-3 rounded-2xl bg-surface p-4 text-left text-[14px] text-ink;
+    transition: background-color 120ms ease;
+  }
+  .suggestion-chip:hover {
+    @apply bg-surface-high;
+  }
+  .suggestion-chip-icon {
+    @apply flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-paper text-brand;
+  }
+
+  /* ---------- Surfaces ---------- */
   .card {
-    @apply rounded-md border border-line-strong bg-paper p-4;
+    @apply rounded-2xl bg-surface p-5;
   }
 
   .report-markdown h1 {
-    @apply mb-3 text-lg font-semibold text-ink;
+    @apply mb-3 text-lg font-medium text-ink;
   }
   .report-markdown .report-heading {
-    @apply mb-1.5 mt-5 flex items-center gap-2 text-[15px] font-semibold text-ink first:mt-0;
+    @apply mb-1.5 mt-5 flex items-center gap-2 text-[15px] font-medium text-ink first:mt-0;
   }
   .report-markdown p {
-    @apply mb-3 text-[13px] leading-relaxed text-ink-secondary;
+    @apply mb-3 text-[14px] leading-relaxed text-ink-secondary;
   }
   .report-markdown em {
     @apply not-italic text-xs text-ink-muted;
   }
   .report-markdown blockquote {
-    @apply mb-2 border-l-2 border-line-strong pl-3 text-[13px] italic text-ink-secondary;
+    @apply mb-2 border-l-2 border-brand pl-3 text-[13px] italic text-ink-secondary;
   }
 
-  /* Report letterhead — the document-style header above the rendered Markdown body
-   * (ReportsPanel.tsx). */
   .report-letterhead-meta {
-    @apply flex flex-wrap gap-8 border-b border-line pb-4;
+    @apply flex flex-wrap gap-8 border-b border-line-strong pb-4;
   }
-
-  /* Executive summary card — parsed from the backend's own summary sentence, never computed
-   * independently of it (see ReportExecutiveSummary in ReportsPanel.tsx). */
   .report-summary-card {
-    @apply mb-5 rounded-md border border-line-strong bg-surface p-4;
+    @apply mb-5 rounded-2xl bg-paper p-4;
   }
   .report-severity-bar {
     @apply mt-2.5 flex h-2 w-full min-w-[80px] overflow-hidden rounded-full bg-line;
@@ -288,21 +343,15 @@
   .report-severity-segment {
     @apply h-full;
   }
-
-  /* A finding's "Status: … · Control: …" line, rendered as a real status chip instead of italic
-   * prose. */
   .report-meta {
     @apply mb-3 flex items-center gap-1 text-sm;
   }
-
-  /* An evidence citation, grouped with its "source chunk" attribution — a quote-mark accent
-   * distinguishes cited evidence from surrounding prose without relying on color alone. */
   .report-evidence {
-    @apply relative mb-3 rounded border border-line bg-surface py-2 pl-5 pr-3 text-[13px] text-ink-secondary;
+    @apply relative mb-3 rounded-xl bg-paper py-2 pl-5 pr-3 text-[13px] text-ink-secondary;
   }
   .report-evidence::before {
     content: "\201C";
-    @apply absolute left-1.5 top-0 text-lg leading-none text-ink-muted;
+    @apply absolute left-1.5 top-0 text-lg leading-none text-brand;
   }
   .report-evidence p {
     @apply mb-1 italic last:mb-0;
@@ -310,10 +359,6 @@
   .report-evidence-source {
     @apply text-xs not-italic text-ink-muted;
   }
-
-  /* A finding with no cited evidence — deliberately not styled like routine muted text elsewhere
-   * on this page. An unsupported finding is a real gap a reviewer must notice, not an absence to
-   * skim past (the ``.notice.warn`` treatment other permission/validation gaps already use). */
   .report-evidence-gap {
     @apply mb-3;
   }
@@ -323,36 +368,32 @@
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
   }
 
-  /* An engagement's entry point (EngagementList.tsx) — a full-width row so the "Open workspace"
-     affordance is never squeezed into a small square card, with enough hover lift that it reads
-     as a real navigational door, not a static content card. */
+  /* An engagement's entry point (EngagementList.tsx). */
   .workspace-card {
-    @apply flex items-center justify-between gap-6 rounded-md border border-line-strong bg-paper p-5 no-underline;
+    @apply flex items-center justify-between gap-6 rounded-2xl bg-surface p-5 no-underline;
     transition:
-      box-shadow 150ms ease,
-      border-color 150ms ease;
+      background-color 150ms ease,
+      box-shadow 150ms ease;
   }
   .workspace-card:hover {
-    @apply border-ink no-underline;
-    box-shadow: 0 4px 20px rgba(13, 13, 13, 0.08);
+    @apply bg-surface-high no-underline;
+  }
+  .workspace-card-icon {
+    @apply flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-brand-container text-on-brand-container;
   }
   .workspace-card-cta {
-    @apply flex flex-shrink-0 items-center gap-1.5 rounded border border-ink bg-ink px-3.5 py-2 text-[13px] font-medium text-paper;
-  }
-  .workspace-card:hover .workspace-card-cta {
-    @apply bg-black;
+    @apply flex flex-shrink-0 items-center gap-1.5 rounded-full bg-brand px-4 py-2 text-[14px] font-medium text-on-brand;
   }
 
-  /* Monitoring (MonitoringPanel.tsx) — an at-a-glance status banner plus per-service cards,
-     replacing a bare table with something that reads as a real status page. */
+  /* Monitoring (MonitoringPanel.tsx). */
   .status-banner {
-    @apply flex items-center gap-2.5 rounded-md border px-4 py-3 text-sm;
+    @apply flex items-center gap-2.5 rounded-2xl px-4 py-3 text-sm;
   }
   .status-banner-ok {
-    @apply border-risk-low/30 bg-risk-low-bg text-risk-low;
+    @apply bg-risk-low-bg text-risk-low;
   }
   .status-banner-down {
-    @apply border-risk-critical/30 bg-risk-critical-bg text-risk-critical;
+    @apply bg-risk-critical-bg text-risk-critical;
   }
   .service-card {
     @apply flex flex-wrap items-center justify-between gap-4;
@@ -361,7 +402,7 @@
     @apply flex flex-wrap items-center gap-4 text-sm;
   }
   .service-icon {
-    @apply flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full;
+    @apply flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full;
   }
   .service-icon-ok {
     @apply bg-risk-low-bg text-risk-low;
@@ -370,76 +411,109 @@
     @apply bg-risk-critical-bg text-risk-critical;
   }
   .service-icon-neutral {
-    @apply bg-surface text-ink-secondary;
+    @apply bg-paper text-ink-secondary;
   }
   .service-link-card {
     @apply flex items-center gap-3 no-underline;
   }
   .service-link-card:hover {
-    @apply border-ink no-underline;
-    box-shadow: 0 4px 20px rgba(13, 13, 13, 0.08);
+    @apply bg-surface-high no-underline;
   }
 
-  /* AI Copilot's chat thread (CopilotPanel.tsx). */
+  /* ---------- AI Copilot conversation (CopilotPanel.tsx) ---------- */
+  .copilot-wrap {
+    @apply mx-auto flex w-full max-w-[760px] flex-col;
+    min-height: calc(100vh - 12rem);
+  }
   .copilot-thread {
-    @apply grid gap-4 overflow-y-auto pr-1;
-    max-height: 60vh;
+    @apply grid flex-1 content-start gap-6 pb-4;
   }
   .copilot-message {
-    @apply flex items-start gap-2.5;
+    @apply flex items-start gap-4;
   }
   .copilot-message-user {
-    @apply flex-row-reverse;
+    @apply justify-end;
   }
   .copilot-avatar {
-    @apply mt-1.5 flex-shrink-0 text-ink-muted;
+    @apply mt-0.5 flex-shrink-0;
   }
   .copilot-bubble {
-    @apply max-w-[75%] rounded-md border border-line-strong bg-surface px-4 py-2.5 text-[13px] leading-relaxed text-ink;
+    @apply min-w-0 flex-1 pt-0.5 text-[15px] leading-relaxed text-ink;
   }
   .copilot-bubble p {
-    @apply mb-2 last:mb-0;
+    @apply mb-3 last:mb-0;
+  }
+  .copilot-bubble ul,
+  .copilot-bubble ol {
+    @apply mb-3 list-disc pl-5;
   }
   .copilot-message-user .copilot-bubble {
-    @apply border-ink bg-ink text-paper;
+    @apply max-w-[80%] flex-none rounded-3xl rounded-tr-md bg-surface-high px-5 py-3 pt-3;
+  }
+  .copilot-action-tag {
+    @apply mb-2 inline-flex items-center gap-1.5 rounded-full bg-brand-container px-2.5 py-0.5 text-[12px] font-medium text-on-brand-container;
   }
   .copilot-empty {
-    @apply flex flex-col items-center justify-center py-10 text-center text-ink-muted;
+    @apply flex flex-1 flex-col justify-center py-10;
   }
   .copilot-thinking {
-    @apply text-sm italic text-ink-muted;
+    @apply text-[15px] text-ink-muted;
+  }
+  .copilot-thinking-bar {
+    @apply h-3 rounded-full bg-surface-high;
+  }
+  .copilot-composer-dock {
+    @apply sticky bottom-0 bg-paper pb-4 pt-2;
   }
   .copilot-composer {
-    @apply flex items-end gap-2.5;
+    @apply flex items-end gap-1 rounded-[28px] bg-surface p-2;
+    transition: box-shadow 150ms ease;
+  }
+  .copilot-composer:focus-within {
+    box-shadow: var(--elev-2);
   }
   .copilot-composer-input {
-    @apply flex-1 resize-none;
+    @apply max-h-48 flex-1 resize-none border-0 bg-transparent px-2 py-2.5 text-[16px] text-ink outline-none placeholder:text-ink-muted;
+  }
+  .copilot-disclaimer {
+    @apply mt-2 text-center text-[12px] text-ink-muted;
   }
 
+  /* ---------- Controls ---------- */
   .btn {
-    @apply flex-shrink-0 cursor-pointer whitespace-nowrap rounded border border-line-strong bg-paper px-3.5 py-2 text-[13px] font-medium text-ink;
+    @apply inline-flex h-10 flex-shrink-0 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-full border border-line-strong bg-transparent px-5 text-[14px] font-medium text-brand;
+    transition:
+      background-color 120ms ease,
+      box-shadow 120ms ease;
   }
   .btn:hover {
-    @apply bg-surface;
+    @apply bg-brand/[0.08];
   }
   .btn-primary {
-    @apply border-ink bg-ink text-paper;
+    @apply border-transparent bg-brand text-on-brand;
   }
   .btn-primary:hover {
-    @apply bg-black;
+    @apply bg-brand;
+    box-shadow: var(--elev-1);
+  }
+  .btn-tonal {
+    @apply border-transparent bg-brand-container text-on-brand-container;
   }
   .btn-danger {
-    @apply border-line-strong text-risk-critical;
+    @apply text-risk-critical;
+  }
+  .btn-danger:hover {
+    @apply bg-risk-critical/[0.08];
   }
   .btn:disabled {
-    @apply cursor-not-allowed opacity-50;
+    @apply cursor-not-allowed opacity-40 shadow-none;
   }
 
   .chip {
-    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium;
+    @apply inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium capitalize;
   }
   .sev-critical {
-    @apply text-risk-critical;
+    @apply bg-risk-critical-bg text-risk-critical;
   }
   .sev-critical::before {
     content: "";
@@ -447,7 +521,7 @@
   }
   .sev-high,
   .sev-medium {
-    @apply text-risk-high;
+    @apply bg-risk-high-bg text-risk-high;
   }
   .sev-high::before,
   .sev-medium::before {
@@ -455,7 +529,7 @@
     @apply h-1.5 w-1.5 rounded-full bg-risk-high;
   }
   .sev-low {
-    @apply text-risk-low;
+    @apply bg-risk-low-bg text-risk-low;
   }
   .sev-low::before {
     content: "";
@@ -474,21 +548,15 @@
   .status-open {
     @apply text-ink-secondary;
   }
-  /* Investigation lifecycle: closed is a resolved terminal state, the same "neutral, not alarming"
-     treatment a confirmed finding gets — closing is the intended outcome, not a failure. */
   .status-closed {
     @apply text-risk-low;
   }
-  /* Anomaly dispositions: a true positive is a confirmed real risk (flag it), a false positive is
-     cleared (same treatment as a finding rejected as inapplicable — resolved, not alarming). */
   .status-true_positive {
     @apply text-risk-critical;
   }
   .status-false_positive {
     @apply text-risk-low;
   }
-
-  /* Agent run lifecycle and HITL decisions. */
   .status-pending,
   .status-running {
     @apply text-ink-secondary;
@@ -512,10 +580,13 @@
     @apply w-full border-collapse text-sm;
   }
   table.data thead th {
-    @apply border-b border-line px-2.5 py-2 text-left text-xs font-medium uppercase tracking-wide text-ink-muted;
+    @apply border-b border-line-strong px-3 py-2.5 text-left text-xs font-medium text-ink-secondary;
   }
   table.data tbody td {
-    @apply border-b border-line px-2.5 py-3 align-top;
+    @apply border-b border-line px-3 py-3 align-top;
+  }
+  table.data tbody tr:hover td {
+    @apply bg-surface/60;
   }
 
   .muted {
@@ -528,57 +599,59 @@
   input.field,
   textarea.field,
   select.field {
-    @apply w-full rounded border border-line-strong bg-paper px-3 py-2 text-sm text-ink;
+    @apply w-full rounded-xl border border-line-strong bg-paper px-4 py-2.5 text-sm text-ink;
+    transition: border-color 120ms ease;
+  }
+  input.field:hover,
+  textarea.field:hover,
+  select.field:hover {
+    @apply border-ink-secondary;
   }
   input.field:focus,
   textarea.field:focus,
   select.field:focus {
-    @apply outline-none ring-2 ring-ink/10 border-ink;
+    @apply border-brand outline-none ring-1 ring-brand;
   }
 
   .notice {
-    @apply rounded border border-line-strong bg-surface px-4 py-3 text-sm text-ink-secondary;
+    @apply rounded-2xl bg-surface px-4 py-3 text-sm text-ink-secondary;
   }
   .notice.warn {
-    @apply border-risk-high/30 text-risk-high;
+    @apply bg-risk-high-bg text-risk-high;
   }
   .notice.error {
-    @apply border-risk-critical/30 text-risk-critical;
+    @apply bg-risk-critical-bg text-risk-critical;
   }
 
-  /* Skeleton loading — replaces bare "Loading…" text so a table/card grid's layout doesn't jump
-     once real content arrives. Pulse is gated behind prefers-reduced-motion below, same as every
-     other animation in this file. */
   .skeleton {
-    @apply rounded bg-line;
+    @apply rounded-xl bg-surface-high;
   }
 
-  /* Toasts: ephemeral confirmation that a mutation landed. Errors deliberately stay in ErrorNotice
-     instead (see Toast.tsx) — a trace_id shouldn't auto-dismiss after four seconds. */
   .toast-stack {
     position: fixed;
-    bottom: 1.25rem;
-    right: 1.25rem;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
     z-index: 50;
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    max-width: 360px;
+    max-width: 420px;
   }
   .toast {
-    @apply flex items-start justify-between gap-3 rounded-md border border-line-strong bg-paper px-4 py-3 text-sm text-ink;
-    box-shadow: 0 4px 16px rgba(13, 13, 13, 0.1);
+    @apply flex items-center justify-between gap-4 rounded-lg px-4 py-3 text-sm;
+    background: rgb(var(--ink));
+    color: rgb(var(--paper));
+    box-shadow: var(--elev-2);
   }
   .toast-error {
-    @apply border-risk-critical/30 text-risk-critical;
+    @apply text-risk-critical;
   }
   .toast-dismiss {
-    @apply cursor-pointer text-ink-muted;
+    @apply cursor-pointer opacity-70;
     line-height: 1;
   }
 
-  /* Modal overlay shared by the confirm dialog and the command palette — one dim layer, two
-     different panels on top of it. */
   .dialog-overlay {
     position: fixed;
     inset: 0;
@@ -586,53 +659,47 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background: rgba(13, 13, 13, 0.4);
+    background: rgba(0, 0, 0, 0.32);
     padding: 1rem;
   }
   .dialog {
-    @apply w-full max-w-[420px] rounded-md border border-line-strong bg-paper p-5;
-    box-shadow: 0 12px 32px rgba(13, 13, 13, 0.2);
+    @apply w-full max-w-[440px] rounded-[28px] bg-paper p-6;
+    box-shadow: var(--elev-2);
   }
 
-  /* Command palette (Cmd/Ctrl+K) trigger — a white search pill on the brand-color masthead,
-     always in that context today (layout.tsx), so it's styled for it directly rather than scoped
-     under `.topbar`. */
+  /* Command palette trigger — a Google-style search pill in the top bar. */
   .command-trigger {
-    @apply flex min-w-[220px] items-center gap-2 rounded-full border border-transparent bg-white px-4 py-2 text-[13px] text-ink-muted;
+    @apply hidden h-11 min-w-[280px] max-w-[520px] flex-1 cursor-pointer items-center gap-3 rounded-full bg-surface px-4 text-[14px] text-ink-muted sm:flex;
+    transition: background-color 120ms ease;
   }
   .command-trigger:hover {
-    @apply text-ink-secondary;
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+    @apply bg-surface-high;
   }
   .command-trigger .kbd {
     @apply ml-auto;
   }
   .kbd {
-    @apply rounded border border-line-strong bg-surface px-1.5 py-0.5 text-[11px] font-medium text-ink-muted;
+    @apply rounded-md bg-paper px-1.5 py-0.5 text-[11px] font-medium text-ink-muted;
   }
   .command-palette {
-    @apply w-full max-w-[520px] overflow-hidden rounded-md border border-line-strong bg-paper;
-    box-shadow: 0 12px 32px rgba(13, 13, 13, 0.2);
+    @apply w-full max-w-[600px] overflow-hidden rounded-[28px] bg-paper;
+    box-shadow: var(--elev-2);
   }
   .command-input {
-    @apply w-full border-b border-line bg-transparent px-4 py-3 text-sm text-ink outline-none;
+    @apply w-full border-b border-line bg-transparent px-6 py-4 text-[16px] text-ink outline-none;
   }
   .command-list {
     @apply grid gap-0.5 overflow-y-auto p-2;
-    max-height: 320px;
+    max-height: 360px;
   }
   .command-item {
-    @apply flex w-full cursor-pointer items-center gap-2.5 rounded px-3 py-2 text-left text-[13px] text-ink-secondary;
+    @apply flex w-full cursor-pointer items-center gap-3 rounded-full px-4 py-2.5 text-left text-[14px] text-ink-secondary;
   }
   .command-item-active {
-    @apply bg-surface text-ink;
+    @apply bg-brand-container text-on-brand-container;
   }
 }
 
-/* Print stylesheet — "Print / Save as PDF" on a report (ReportsPanel.tsx) is real functionality
-   (the browser's own print pipeline), not a stand-in for the document export the backend doesn't
-   build yet. Anything chrome-like (`.no-print`) disappears; the report itself gets full width and
-   avoids splitting a finding's heading from its own body across a page break. */
 @media print {
   .topbar,
   .sidebar,
@@ -646,7 +713,7 @@
     padding: 0;
   }
   .report-print-area .card {
-    border: none;
+    background: none;
     padding: 0;
   }
   .report-markdown .report-heading,
@@ -656,10 +723,6 @@
   }
 }
 
-/* Motion only to orient (page transitions, expand/collapse) — never decorative. Gated behind
-   prefers-reduced-motion: no-preference so a user who has asked the OS for reduced motion gets
-   instant, static changes instead — the same accessibility discipline SeverityChip's "never
-   color alone" already applies to this design system. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes fade-in {
     from {
@@ -675,15 +738,10 @@
     animation: fade-in 180ms ease-out;
   }
 
-  /* A larger, one-time entrance for the landing page hero only — the one screen a first-time
-     visitor sees before they've formed any expectation of the product's restraint elsewhere.
-     Still one direction, still finishes quickly, still never loops. `--stagger` (set inline per
-     element) offsets each entrance slightly so the hero reads top-to-bottom instead of all at
-     once. */
   @keyframes fade-in-up {
     from {
       opacity: 0;
-      transform: translateY(10px);
+      transform: translateY(12px);
     }
     to {
       opacity: 1;
@@ -692,7 +750,7 @@
   }
   .fade-in-up {
     opacity: 0;
-    animation: fade-in-up 500ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation: fade-in-up 600ms cubic-bezier(0.2, 0, 0, 1) forwards;
     animation-delay: var(--stagger, 0ms);
   }
 
@@ -707,5 +765,29 @@
   }
   .skeleton {
     animation: skeleton-pulse 1.4s ease-in-out infinite;
+  }
+
+  /* The "thinking" shimmer on the AI sparkle — the one looping animation, and only while the
+     model is actually working. */
+  @keyframes sparkle-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .ai-sparkle-thinking {
+    animation: sparkle-spin 1.6s linear infinite;
+  }
+  @keyframes shimmer {
+    0% {
+      background-position: -200% 0;
+    }
+    100% {
+      background-position: 200% 0;
+    }
+  }
+  .copilot-thinking-bar {
+    background: linear-gradient(90deg, rgb(var(--surface)) 0%, rgb(var(--brand-container)) 50%, rgb(var(--surface)) 100%);
+    background-size: 200% 100%;
+    animation: shimmer 1.6s linear infinite;
   }
 }

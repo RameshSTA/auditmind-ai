@@ -19,12 +19,21 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
-import { Bot, Paperclip, Send, User } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowUp, Paperclip, ScanSearch, FileText, Network, ShieldAlert, Zap } from "lucide-react";
 
 import { bffGet, bffPost, bffUpload } from "@/lib/client-api";
 import type { CopilotMessage, DocumentSummary, HitlDecision } from "@/lib/types";
 import { useToast } from "@/components/Toast";
+import { Sparkle } from "@/components/Logo";
 import { ErrorNotice, Skeleton } from "@/components/ui";
+
+const STARTERS = [
+  { icon: ScanSearch, text: "Run the anomaly scan" },
+  { icon: ShieldAlert, text: "Which vendors carry the highest risk scores, and why?" },
+  { icon: Network, text: "Resolve vendor identities in the knowledge graph" },
+  { icon: FileText, text: "How do I generate a report?" },
+] as const;
 
 const DECISION_LABEL: Record<HitlDecision, string> = {
   approve: "approved",
@@ -32,13 +41,23 @@ const DECISION_LABEL: Record<HitlDecision, string> = {
   reject: "rejected",
 };
 
-export function CopilotPanel({ engagementId }: { engagementId: string }) {
+export function CopilotPanel({
+  engagementId,
+  initialPrompt,
+}: {
+  engagementId: string;
+  /** A prompt handed over from the home page's prompt box (`?q=`), sent once on arrival. */
+  initialPrompt?: string;
+}) {
+  const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
   const messagesKey = ["copilot-messages", engagementId];
   const [draft, setDraft] = useState("");
   const scrollAnchorRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const initialPromptSentRef = useRef(false);
 
   const { data, isLoading, error } = useQuery({
     queryKey: messagesKey,
@@ -80,74 +99,114 @@ export function CopilotPanel({ engagementId }: { engagementId: string }) {
     scrollAnchorRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [data?.length, sendMessage.isPending, uploadDocument.isPending]);
 
-  function handleSend() {
-    const content = draft.trim();
+  // Send the home-page prompt exactly once, then drop `?q=` from the URL so a reload or a
+  // back-navigation can't re-send it as a duplicate message.
+  useEffect(() => {
+    if (!initialPrompt || initialPromptSentRef.current) return;
+    initialPromptSentRef.current = true;
+    sendMessage.mutate(initialPrompt);
+    router.replace(`/engagements/${engagementId}/copilot`, { scroll: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPrompt]);
+
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
+  }, [draft]);
+
+  function handleSend(text: string = draft) {
+    const content = text.trim();
     if (!content || sendMessage.isPending) return;
     sendMessage.mutate(content);
   }
 
-  return (
-    <div className="panel-stack">
-      <section>
-        <h2>AI Copilot</h2>
-        <p className="lede mt-1">
-          Ask how something works, ask a question grounded in this engagement&apos;s real
-          evidence, or ask it to do something — import transactions, run the anomaly scan,
-          resolve vendors, generate a report — and it will answer, act, or start a real
-          investigation that stops for your sign-off before anything is published.
-        </p>
+  const isEmpty = data !== undefined && data.length === 0 && !sendMessage.isPending;
 
-        <div className="copilot-thread mt-4">
-          {isLoading ? (
-            <div className="grid gap-3">
-              <Skeleton className="h-12 w-2/3" />
-              <Skeleton className="ml-auto h-12 w-1/2" />
+  return (
+    <div className="copilot-wrap">
+      <div className="copilot-thread mt-4">
+        {isLoading ? (
+          <div className="grid gap-4">
+            <Skeleton className="ml-auto h-12 w-1/2" />
+            <Skeleton className="h-20 w-3/4" />
+          </div>
+        ) : null}
+        {error ? <ErrorNotice error={error} /> : null}
+
+        {isEmpty ? (
+          <div className="copilot-empty">
+            <h1 className="hero-greeting">
+              <span className="ai-gradient-text">How can I help with this engagement?</span>
+            </h1>
+            <p className="lede mt-3 text-[15px]">
+              Ask how something works, ask a question grounded in this engagement&apos;s evidence,
+              or ask it to act — import transactions, run the anomaly scan, resolve vendors,
+              generate a report. Anything that could become a finding stops for your sign-off.
+            </p>
+            <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+              {STARTERS.map(({ icon: Icon, text }) => (
+                <button key={text} type="button" className="suggestion-chip" onClick={() => handleSend(text)}>
+                  <span className="suggestion-chip-icon">
+                    <Icon size={16} strokeWidth={1.75} aria-hidden="true" />
+                  </span>
+                  <span className="pt-1">{text}</span>
+                </button>
+              ))}
             </div>
-          ) : null}
-          {error ? <ErrorNotice error={error} /> : null}
-          {data && data.length === 0 ? (
-            <div className="copilot-empty">
-              <Bot size={28} strokeWidth={1.5} aria-hidden="true" />
-              <p className="muted mt-2">
-                Try &quot;How do I generate a report?&quot; or &quot;Run the anomaly scan.&quot;
-              </p>
-            </div>
-          ) : null}
-          {data?.map((message, index) => (
-            <CopilotMessageBubble
-              key={message.id}
-              message={message}
-              engagementId={engagementId}
-              messagesKey={messagesKey}
-              isResolved={data
-                .slice(index + 1)
-                .some((later) => later.run_id !== null && later.run_id === message.run_id)}
-            />
-          ))}
-          {sendMessage.isPending ? (
-            <div className="copilot-message copilot-message-assistant">
-              <Bot size={16} strokeWidth={1.75} aria-hidden="true" className="copilot-avatar" />
-              <div className="copilot-bubble">
-                <span className="copilot-thinking">Thinking…</span>
+          </div>
+        ) : null}
+
+        {data?.map((message, index) => (
+          <CopilotMessageBubble
+            key={message.id}
+            message={message}
+            engagementId={engagementId}
+            messagesKey={messagesKey}
+            isResolved={data
+              .slice(index + 1)
+              .some((later) => later.run_id !== null && later.run_id === message.run_id)}
+          />
+        ))}
+        {sendMessage.isPending ? (
+          <>
+            {sendMessage.variables && !data?.some((m) => m.content === sendMessage.variables) ? (
+              <div className="copilot-message copilot-message-user">
+                <div className="copilot-bubble">
+                  <p>{sendMessage.variables}</p>
+                </div>
+              </div>
+            ) : null}
+            <div className="copilot-message copilot-message-assistant" role="status">
+              <span className="copilot-avatar">
+                <Sparkle size={22} thinking />
+              </span>
+              <div className="copilot-bubble grid gap-2.5 pt-1.5" aria-label="Thinking">
+                <div className="copilot-thinking-bar w-full" />
+                <div className="copilot-thinking-bar w-4/5" />
+                <div className="copilot-thinking-bar w-3/5" />
               </div>
             </div>
-          ) : null}
-          <div ref={scrollAnchorRef} />
+          </>
+        ) : null}
+        <div ref={scrollAnchorRef} />
+      </div>
+
+      {sendMessage.error ? (
+        <div className="mb-3">
+          <ErrorNotice error={sendMessage.error} />
         </div>
+      ) : null}
+      {uploadDocument.error ? (
+        <div className="mb-3">
+          <ErrorNotice error={uploadDocument.error} />
+        </div>
+      ) : null}
 
-        {sendMessage.error ? (
-          <div className="mt-3">
-            <ErrorNotice error={sendMessage.error} />
-          </div>
-        ) : null}
-        {uploadDocument.error ? (
-          <div className="mt-3">
-            <ErrorNotice error={uploadDocument.error} />
-          </div>
-        ) : null}
-
+      <div className="copilot-composer-dock">
         <form
-          className="copilot-composer mt-3"
+          className="copilot-composer"
           onSubmit={(e) => {
             e.preventDefault();
             handleSend();
@@ -165,21 +224,18 @@ export function CopilotPanel({ engagementId }: { engagementId: string }) {
           />
           <button
             type="button"
-            className="btn copilot-attach-btn"
+            className="icon-btn"
             onClick={() => fileInputRef.current?.click()}
             disabled={uploadDocument.isPending}
             aria-label="Attach a document"
-            title="Attach a document"
+            title={uploadDocument.isPending ? "Uploading…" : "Attach a document"}
           >
-            {uploadDocument.isPending ? (
-              <span className="copilot-thinking">Uploading…</span>
-            ) : (
-              <Paperclip size={15} strokeWidth={1.75} aria-hidden="true" />
-            )}
+            <Paperclip size={18} strokeWidth={1.75} aria-hidden="true" />
           </button>
           <textarea
-            className="field copilot-composer-input"
-            placeholder="Message AI Copilot…"
+            ref={composerRef}
+            className="copilot-composer-input"
+            placeholder="Ask AuditMind"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
@@ -188,19 +244,22 @@ export function CopilotPanel({ engagementId }: { engagementId: string }) {
                 handleSend();
               }
             }}
-            rows={2}
+            rows={1}
             aria-label="Message AI Copilot"
           />
           <button
-            className="btn btn-primary"
+            className="send-btn"
             type="submit"
             disabled={sendMessage.isPending || draft.trim().length === 0}
             aria-label="Send"
           >
-            <Send size={15} strokeWidth={1.75} aria-hidden="true" />
+            <ArrowUp size={20} strokeWidth={2} aria-hidden="true" />
           </button>
         </form>
-      </section>
+        <p className="copilot-disclaimer">
+          AuditMind drafts and retrieves — a person signs off every finding before it counts.
+        </p>
+      </div>
     </div>
   );
 }
@@ -228,11 +287,16 @@ function CopilotMessageBubble({
       className={`copilot-message ${isUser ? "copilot-message-user" : "copilot-message-assistant"}`}
     >
       {!isUser ? (
-        <Bot size={16} strokeWidth={1.75} aria-hidden="true" className="copilot-avatar" />
+        <span className="copilot-avatar">
+          <Sparkle size={22} />
+        </span>
       ) : null}
       <div className="copilot-bubble">
         {message.message_type === "action_result" ? (
-          <div className="kicker mb-1">Action</div>
+          <div className="copilot-action-tag">
+            <Zap size={12} strokeWidth={2} aria-hidden="true" />
+            Action taken
+          </div>
         ) : null}
         <ReactMarkdown>{message.content}</ReactMarkdown>
         {awaitingReview ? (
@@ -243,9 +307,6 @@ function CopilotMessageBubble({
           />
         ) : null}
       </div>
-      {isUser ? (
-        <User size={16} strokeWidth={1.75} aria-hidden="true" className="copilot-avatar" />
-      ) : null}
     </div>
   );
 }
@@ -276,7 +337,7 @@ function CopilotCheckpointCard({
   });
 
   return (
-    <div className="notice warn copilot-checkpoint mt-3">
+    <div className="notice warn copilot-checkpoint mt-4">
       <div className="mb-2">Waiting on your review before anything is published.</div>
       <input
         className="field"
