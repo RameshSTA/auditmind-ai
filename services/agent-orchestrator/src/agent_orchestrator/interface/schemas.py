@@ -8,13 +8,22 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from agent_orchestrator.domain.agents import HitlDecision, MessageRole, MessageType, RunStatus
+from agent_orchestrator.domain.agents import (
+    AgentRole,
+    HitlDecision,
+    MessageRole,
+    MessageType,
+    PromptVersionStatus,
+    RunStatus,
+)
 from agent_orchestrator.domain.entities import (
     AgentRun,
     ApprovalRateEstimate,
+    EvalRun,
     EvaluationMetrics,
     HitlInterrupt,
     Message,
+    PromptVersion,
     UseCaseOutcomeCounts,
 )
 
@@ -177,3 +186,120 @@ class EvaluationMetricsResponse(BaseModel):
                 else None
             ),
         )
+
+
+class CreatePromptRequest(BaseModel):
+    role: AgentRole
+    content: str = Field(min_length=1, description="The full system prompt text.")
+    model_alias: str = Field(
+        default="primary-model",
+        description="LiteLLM model alias this prompt version is written for.",
+    )
+
+
+class PromptVersionResponse(BaseModel):
+    id: str
+    role: AgentRole
+    version: int
+    content: str
+    model_alias: str
+    status: PromptVersionStatus
+    created_by: str | None
+    created_at: datetime | None
+    promoted_at: datetime | None
+
+    @classmethod
+    def from_entity(cls, version: PromptVersion) -> PromptVersionResponse:
+        return cls(
+            id=version.id,
+            role=version.role,
+            version=version.version,
+            content=version.content,
+            model_alias=version.model_alias,
+            status=version.status,
+            created_by=version.created_by,
+            created_at=version.created_at,
+            promoted_at=version.promoted_at,
+        )
+
+
+class EvalCasePassage(BaseModel):
+    chunk_id: str
+    text: str
+
+
+class EvalCaseRequest(BaseModel):
+    answer: str
+    passages: list[EvalCasePassage] = Field(
+        default_factory=list,
+        description="The passages the answer claims to cite, in ``[chunk:<id>]`` form.",
+    )
+
+
+class RunEvalsRequest(BaseModel):
+    cases: list[EvalCaseRequest] = Field(
+        min_length=1, description="At least one answer/passage case to evaluate."
+    )
+
+
+class EvalCaseResultResponse(BaseModel):
+    case_index: int
+    passed: bool
+    coverage: float
+    unknown_citations: list[str]
+    unused_passages: list[str]
+    judge_score: float | None
+
+
+class EvalRunResponse(BaseModel):
+    id: str
+    engagement_id: str
+    status: str
+    case_count: int
+    pass_count: int
+    # The run-level summary: mean coverage, unknown-citation count, judge_available, and the
+    # per-case results (also rendered as `results` below for convenience).
+    aggregate: dict[str, object]
+    judge_available: bool
+    results: list[EvalCaseResultResponse]
+    created_by: str | None
+    created_at: datetime | None
+
+    @classmethod
+    def from_entity(cls, run: EvalRun) -> EvalRunResponse:
+        cases = run.aggregate.get("cases", [])
+        results = [
+            EvalCaseResultResponse(
+                case_index=int(case.get("case_index", index)),
+                passed=bool(case.get("passed", False)),
+                coverage=float(case.get("coverage", 0.0)),
+                unknown_citations=list(case.get("unknown_citations", [])),
+                unused_passages=list(case.get("unused_passages", [])),
+                judge_score=case.get("judge_score"),
+            )
+            for index, case in enumerate(cases)
+            if isinstance(case, dict)
+        ]
+        return cls(
+            id=run.id,
+            engagement_id=run.engagement_id,
+            status=run.status,
+            case_count=run.case_count,
+            pass_count=run.pass_count,
+            aggregate=run.aggregate,
+            judge_available=bool(run.aggregate.get("judge_available", False)),
+            results=results,
+            created_by=run.created_by,
+            created_at=run.created_at,
+        )
+
+
+class GuardrailTestRequest(BaseModel):
+    text: str = Field(description="The text to scan for injection patterns and PII.")
+
+
+class GuardrailTestResponse(BaseModel):
+    blocked: bool
+    redacted_text: str
+    pii_hits: list[dict[str, str]]
+    injection_hits: list[dict[str, str]]

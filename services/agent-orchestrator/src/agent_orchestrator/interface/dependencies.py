@@ -22,21 +22,26 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 from fastapi import Depends
-from langgraph.checkpoint.memory import InMemorySaver
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from agent_orchestrator.application.copilot_actions import build_copilot_actions
 from agent_orchestrator.application.copilot_chat_service import CopilotChatService
+from agent_orchestrator.application.eval_service import EvalRunService
 from agent_orchestrator.application.evaluation import EvaluationService
+from agent_orchestrator.application.guardrail_service import GuardrailService
 from agent_orchestrator.application.orchestrator import OrchestrationService
+from agent_orchestrator.application.prompt_service import PromptService
 from agent_orchestrator.domain.ports import CopilotActionsApiClient, LlmClient, RagApiClient
 from agent_orchestrator.infrastructure.api_client import HttpApiClient
+from agent_orchestrator.infrastructure.checkpointer import get_checkpointer
 from agent_orchestrator.infrastructure.gateway_config import load_gateway_config
 from agent_orchestrator.infrastructure.llm_client import LiteLlmGatewayClient
 from agent_orchestrator.infrastructure.repositories import (
+    PostgresEvalRunRepository,
     PostgresHitlRepository,
     PostgresMessageRepository,
+    PostgresPromptVersionRepository,
     PostgresRunRepository,
 )
 from agent_orchestrator.shared.auth import AuthenticatedUser, get_bearer_token, get_current_user
@@ -124,6 +129,51 @@ def get_message_repository(
     return PostgresMessageRepository(session)
 
 
+def get_prompt_version_repository(
+    session: AsyncSession = Depends(get_db_session),
+) -> PostgresPromptVersionRepository:
+    return PostgresPromptVersionRepository(session)
+
+
+def get_eval_run_repository(
+    session: AsyncSession = Depends(get_db_session),
+) -> PostgresEvalRunRepository:
+    return PostgresEvalRunRepository(session)
+
+
+# The roles allowed to *write* prompt versions. Prompt versions are global-by-role (no
+# engagement to be a member of), so this gates on the coarse JWT role claims — the same claims
+# `shared/auth.py` already trusts — rather than on `require_engagement_member`, which needs an
+# engagement_id path parameter. Reads are open to any authenticated user.
+_CAN_MANAGE_PROMPTS = ("Auditor", "ComplianceManager")
+
+
+def require_prompt_manager(
+    user: AuthenticatedUser = Depends(get_current_user),
+) -> AuthenticatedUser:
+    """FastAPI dependency: prompt-version writes are a governance act, held to the same two
+    roles apps/api's finding sign-off gate restricts to (minus FraudAnalyst — prompt wording is
+    a compliance/governance decision, not a fraud-triage one)."""
+    if not set(_CAN_MANAGE_PROMPTS) & set(user.roles):
+        required = ", ".join(sorted(_CAN_MANAGE_PROMPTS))
+        raise AuthorizationError(
+            f"Managing prompt versions requires one of these roles: {required}."
+        )
+    return user
+
+
+def get_prompt_service(
+    repository: PostgresPromptVersionRepository = Depends(get_prompt_version_repository),
+) -> PromptService:
+    return PromptService(repository=repository)
+
+
+def get_guardrail_service() -> GuardrailService:
+    """Stateless — no repository, no client — so this is a plain constructor, kept as a
+    dependency only so tests can override it the same way they override every other service."""
+    return GuardrailService()
+
+
 def get_api_client(
     bearer_token: str = Depends(get_bearer_token),
     settings: Settings = Depends(get_settings),
@@ -159,16 +209,17 @@ def get_llm_client(settings: Settings = Depends(get_settings)) -> LlmClient:
     return LiteLlmGatewayClient(router_config=router_config)
 
 
-# Process-wide, not request-scoped: a checkpoint written by `start_run` (one request) must still
-# be there when `resume_after_review` (a *later*, separate request) looks it up by thread_id. A
-# fresh `InMemorySaver()` built per-request — the first version of this dependency — silently lost
-# every checkpoint the instant the request that wrote it finished, so `resume_after_review` always
-# resumed into an empty state instead of the paused run (confirmed by hitting exactly that failure,
-# a `KeyError` on the Planner's first read of `state["task"]`, against the real HTTP stack). This
-# module-level singleton is the smallest fix that makes the HITL pause/resume flow survive across
-# requests within one running process; it is still not durable across a process restart — that gap
-# is genuinely deferred pending a persistent checkpointer (`AsyncPostgresSaver`).
-_checkpointer = InMemorySaver()
+def get_eval_run_service(
+    repository: PostgresEvalRunRepository = Depends(get_eval_run_repository),
+    llm_client: LlmClient = Depends(get_llm_client),
+    settings: Settings = Depends(get_settings),
+) -> EvalRunService:
+    """The eval-run service with the real gateway client: the judge step runs when a provider
+    is configured and degrades to ``judge_available: false`` when it is not (see
+    ``application/eval_service.py``) — the service never fails a run for want of a key."""
+    return EvalRunService(
+        repository=repository, llm_client=llm_client, default_model=settings.default_model
+    )
 
 
 def get_orchestration_service(
@@ -176,22 +227,31 @@ def get_orchestration_service(
     hitl_repository: PostgresHitlRepository = Depends(get_hitl_repository),
     llm_client: LlmClient = Depends(get_llm_client),
     api_client: RagApiClient = Depends(get_api_client),
+    prompt_service: PromptService = Depends(get_prompt_service),
     settings: Settings = Depends(get_settings),
 ) -> OrchestrationService:
     """Builds the request-scoped :class:`OrchestrationService`, sharing the process-wide
-    checkpointer (``_checkpointer`` above) so a run started in one request can be resumed from a
-    later one — everything else (the LLM client, the RAG tool client, the repositories, the
-    graph's node behavior) is still freshly constructed per request, matching how ``apps/api``'s
+    checkpointer (``infrastructure/checkpointer.py`` — ``AsyncPostgresSaver`` after a
+    successful startup, the shared in-memory fallback before startup or when Postgres
+    was unreachable) so a run started in one request can be resumed from a later one —
+    and, on the Postgres backend, from a later *process* after a restart. Everything
+    else (the LLM client, the RAG tool client, the repositories, the graph's node
+    behavior) is still freshly constructed per request, matching how ``apps/api``'s
     services are built.
+
+    The graph's nodes resolve their system prompts through ``prompt_service`` (the versioned
+    store, falling back to the hardcoded prompts when nothing is stored) — the same
+    request-scoped service the ``/v1/prompts`` routes manage.
     """
     return OrchestrationService(
         llm_client=llm_client,
         api_client=api_client,
         run_repository=run_repository,
         hitl_repository=hitl_repository,
-        checkpointer=_checkpointer,
+        checkpointer=get_checkpointer(),
         default_model=settings.default_model,
         max_replans=settings.max_replans,
+        prompt_resolver=prompt_service,
     )
 
 

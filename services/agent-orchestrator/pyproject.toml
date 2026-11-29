@@ -30,6 +30,13 @@ dependencies = [
     # the checkpointer protocol) is stable across 0.6.x.
     "langgraph>=0.6,<0.7",
     "langgraph-checkpoint-postgres>=2.0,<3.0",
+    # The durable checkpointer (infrastructure/checkpointer.py) connects through
+    # ``psycopg``'s own AsyncConnection, not SQLAlchemy/asyncpg — and the slim runtime
+    # image ships no system libpq for plain ``psycopg`` to link against. The ``[binary]``
+    # extra is the dependency that makes AsyncPostgresSaver actually work in Docker:
+    # its wheel bundles libpq, so no apt package is needed. langgraph-checkpoint-postgres
+    # already depends on ``psycopg`` itself; this only pins the binary distribution.
+    "psycopg[binary]>=3.2,<4.0",
     # `langchain-core` is used directly for `RunnableConfig` (application/orchestrator.py) and
     # transitively required by langgraph's own API surface.
     "langchain-core>=0.3,<0.4",

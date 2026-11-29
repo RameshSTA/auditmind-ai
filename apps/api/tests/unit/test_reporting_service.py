@@ -22,7 +22,7 @@ from auditmind_api.reporting.domain.entities import (
     FindingStatus,
     Report,
 )
-from auditmind_api.shared.errors import NotFoundError
+from auditmind_api.shared.errors import NotFoundError, ValidationError
 
 
 class FakeFindingRepository:
@@ -218,6 +218,31 @@ async def test_create_finding_starts_as_draft(
     assert finding.reviewed_by is None
 
 
+@pytest.mark.parametrize("title,description", [("", "d"), ("   ", "d"), ("t", ""), ("t", "  \n ")])
+async def test_create_finding_rejects_blank_title_or_description(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+    title: str,
+    description: str,
+) -> None:
+    """A whitespace-only title/description passes the HTTP schema's
+    ``min_length=1`` and the agent path has no schema at all — the service is
+    the guard, so a blank finding never reaches a report as an empty heading."""
+    service = make_service(finding_repo, evidence_repo, report_repo)
+
+    with pytest.raises(ValidationError):
+        await service.create_finding(
+            engagement_id="eng-1",
+            title=title,
+            description=description,
+            severity=FindingSeverity.LOW,
+            created_by="user-1",
+        )
+
+    assert finding_repo.findings == {}
+
+
 async def test_attach_evidence_succeeds_when_chunk_belongs_to_the_findings_engagement(
     finding_repo: FakeFindingRepository,
     evidence_repo: FakeFindingEvidenceRepository,
@@ -240,6 +265,29 @@ async def test_attach_evidence_succeeds_when_chunk_belongs_to_the_findings_engag
     assert evidence.finding_id == finding.id
     assert evidence.engagement_id == "eng-1"
     assert len(evidence_repo.evidence) == 1
+
+
+async def test_attach_evidence_rejects_blank_citation_text(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    chunk_lookup = FakeChunkLookup({"chunk-1": "eng-1"})
+    service = make_service(finding_repo, evidence_repo, report_repo, chunk_lookup)
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="t",
+        description="d",
+        severity=FindingSeverity.LOW,
+        created_by="user-1",
+    )
+
+    with pytest.raises(ValidationError):
+        await service.attach_evidence(
+            finding_id=finding.id, chunk_id="chunk-1", citation_text="   \n "
+        )
+
+    assert evidence_repo.evidence == []
 
 
 async def test_attach_evidence_raises_when_chunk_does_not_exist(

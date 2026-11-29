@@ -35,10 +35,16 @@ class HttpApiClient:
         self._base_url = base_url.rstrip("/")
         self._headers = {"authorization": f"Bearer {bearer_token}"}
 
-    async def semantic_search(
+    async def hybrid_search(
         self, *, engagement_id: str, query: str, limit: int = 5
     ) -> list[RetrievedChunk]:
-        url = f"{self._base_url}/v1/engagements/{engagement_id}/search/semantic"
+        """The fused hybrid search (``GET .../search/hybrid``) — one call runs apps/api's
+        keyword leg and semantic leg and combines them with reciprocal rank fusion, so the
+        agent always searches both ways at once. This replaced the old semantic-only call:
+        the tool was already named ``hybrid_search`` in the registry while the port quietly
+        called only the vector leg, so a keyword-only match (an exact invoice number, a
+        vendor name spelled one way) could be missed entirely."""
+        url = f"{self._base_url}/v1/engagements/{engagement_id}/search/hybrid"
         try:
             async with httpx.AsyncClient(timeout=_TIMEOUT_SECONDS) as client:
                 response = await client.get(
@@ -48,7 +54,7 @@ class HttpApiClient:
         except httpx.HTTPError as exc:
             logger.warning("rag_search_failed", engagement_id=engagement_id, error=str(exc))
             raise UpstreamApiError(
-                "Could not reach apps/api's semantic search endpoint for real evidence."
+                "Could not reach apps/api's hybrid search endpoint for real evidence."
             ) from exc
 
         return [
@@ -57,6 +63,9 @@ class HttpApiClient:
                 document_id=row["document_id"],
                 text=row["text"],
                 rank=row["rank"],
+                keyword_rank=row.get("keyword_rank"),
+                semantic_rank=row.get("semantic_rank"),
+                fused_score=row.get("fused_score"),
             )
             for row in response.json()
         ]

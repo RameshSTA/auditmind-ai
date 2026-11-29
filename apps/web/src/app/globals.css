@@ -19,13 +19,13 @@
    class does not exist" the first time these were hex strings) — this triplet format is required,
    not a style preference. */
 :root {
-  --ink: 13 13 13;
-  --ink-secondary: 110 110 128;
-  --ink-muted: 142 142 160;
-  --line: 236 236 236;
-  --line-strong: 229 229 229;
+  --ink: 32 33 36;
+  --ink-secondary: 95 99 104;
+  --ink-muted: 128 134 139;
+  --line: 218 220 224;
+  --line-strong: 218 220 224;
   --paper: 255 255 255;
-  --surface: 250 250 250;
+  --surface: 248 249 250;
   --risk-critical: 217 48 37;
   --risk-critical-bg: 253 236 234;
   --risk-high: 184 134 11;
@@ -34,11 +34,9 @@
   --risk-medium-bg: 251 243 221;
   --risk-low: 26 127 55;
   --risk-low-bg: 233 247 238;
-  /* The topbar masthead — a deliberate, invariant brand color (not part of the near-monochrome
-     content palette below it), the same "colored top bar over a neutral workspace" pattern
-     enterprise consoles like Docker Desktop and Vertex AI use so the chrome always reads as
-     "platform" while the content underneath stays calm and readable. */
-  --brand: 30 64 175;
+  /* Google AI blue — #1a73e8 (rgb 26 115 232). The single accent colour, used for
+     primary actions, active nav and links. Invariant across light/dark. */
+  --brand: 26 115 232;
 }
 
 /* Dark theme (Settings' toggle, SettingsPanel.tsx) — only the neutral surface/text/line tokens
@@ -111,7 +109,14 @@
   }
 
   .shell {
-    @apply mx-auto max-w-3xl px-6;
+    @apply mx-auto px-6;
+    max-width: 1440px;
+  }
+  @media (min-width: 768px) {
+    .shell {
+      padding-left: 72px;
+      padding-right: 72px;
+    }
   }
 
   /* Every panel's top-level section stack (previously `style={{ display: "grid", gap: "1.8rem" }}`
@@ -135,54 +140,34 @@
     @apply max-w-[68ch] text-sm text-ink-secondary;
   }
 
-  /* The masthead — solid brand color, deliberately the one place in the product that isn't
-     near-monochrome (see --brand's comment above). No hairline rule under it; separation comes
-     from a soft elevation shadow instead, per the "no horizontal line in header/footer" design
-     instruction. Every child below opts INTO white/translucent-white explicitly — nothing here
-     relies on inheritance alone, so a child added later doesn't silently render dark-on-dark. */
+  /* Google AI header — plain white, hairline bottom border, text nav, blue pill CTA.
+     No coloured masthead: the header reads as "Google AI" (white + text links + one
+     blue pill), not as an enterprise console. */
   .topbar {
-    @apply relative z-10 bg-brand;
-    box-shadow: 0 1px 3px rgba(13, 13, 13, 0.16);
+    @apply relative z-10 border-b border-line bg-paper;
   }
   .topbar .shell {
-    @apply flex items-center gap-3 py-3.5;
+    @apply flex items-center gap-4 py-3;
     max-width: none;
     padding-left: 1.5rem;
     padding-right: 1.75rem;
   }
+  /* Google AI text nav — plain 14px links, 28px apart, blue on hover/active. */
+  .header-nav {
+    @apply hidden items-center gap-7 lg:flex;
+  }
+  .header-nav a {
+    @apply text-sm text-ink-secondary no-underline;
+  }
+  .header-nav a:hover {
+    @apply text-brand underline;
+  }
 
   .brand {
-    @apply text-[17px] font-semibold tracking-tight text-ink;
+    @apply text-[17px] font-medium tracking-tight text-ink;
   }
-  .topbar .brand {
-    @apply text-white;
-  }
-  .topbar a {
-    color: white;
-  }
-  .topbar .who {
-    @apply text-white/90;
-  }
-  .topbar .who .mono {
-    @apply text-white/60;
-  }
-  /* Buttons on the masthead read as translucent-white chips, except `.btn-primary` (the signed-out
-     "Sign in" pill) which goes fully solid white-on-brand — the one clear call-to-action in the
-     bar, the same treatment Docker Desktop's own "Sign in" button gets. */
-  .topbar .btn {
-    @apply border-white/25 bg-white/10 text-white;
-  }
-  .topbar .btn:hover {
-    @apply bg-white/20;
-  }
-  .topbar .btn-primary {
-    @apply border-white bg-white text-brand;
-  }
-  .topbar .btn-primary:hover {
-    @apply bg-white/90;
-  }
-  .topbar .avatar {
-    @apply bg-white/15 text-white;
+  .brand .brand-ai {
+    @apply text-brand;
   }
 
   .avatar {
@@ -225,7 +210,7 @@
     @apply bg-line text-ink no-underline;
   }
   .nav-item-active {
-    @apply bg-paper text-ink shadow-sm;
+    @apply bg-[#e8f0fe] text-brand shadow-none;
   }
   .nav-item-disabled {
     @apply cursor-default text-ink-muted opacity-60;
@@ -238,7 +223,7 @@
     @apply flex-1 overflow-x-hidden;
   }
   .main-content .shell {
-    max-width: 900px;
+    max-width: 1280px;
   }
 
   .site-footer .shell {
@@ -252,7 +237,13 @@
   }
 
   .card {
-    @apply rounded-md border border-line-strong bg-paper p-4;
+    @apply rounded-3xl border border-line-strong bg-paper p-6;
+    transition:
+      box-shadow 150ms ease,
+      border-color 150ms ease;
+  }
+  .card:hover {
+    box-shadow: 0 4px 20px rgba(32, 33, 36, 0.08);
   }
 
   .report-markdown h1 {
@@ -327,20 +318,20 @@
      affordance is never squeezed into a small square card, with enough hover lift that it reads
      as a real navigational door, not a static content card. */
   .workspace-card {
-    @apply flex items-center justify-between gap-6 rounded-md border border-line-strong bg-paper p-5 no-underline;
+    @apply flex items-center justify-between gap-6 rounded-3xl border border-line-strong bg-paper p-6 no-underline;
     transition:
       box-shadow 150ms ease,
       border-color 150ms ease;
   }
   .workspace-card:hover {
-    @apply border-ink no-underline;
-    box-shadow: 0 4px 20px rgba(13, 13, 13, 0.08);
+    @apply border-brand no-underline;
+    box-shadow: 0 4px 20px rgba(32, 33, 36, 0.08);
   }
   .workspace-card-cta {
-    @apply flex flex-shrink-0 items-center gap-1.5 rounded border border-ink bg-ink px-3.5 py-2 text-[13px] font-medium text-paper;
+    @apply flex flex-shrink-0 items-center gap-1.5 rounded-full border border-brand bg-brand px-4 py-2 text-[13px] font-medium text-white;
   }
   .workspace-card:hover .workspace-card-cta {
-    @apply bg-black;
+    @apply border-[#174ea6] bg-[#174ea6];
   }
 
   /* Monitoring (MonitoringPanel.tsx) — an at-a-glance status banner plus per-service cards,
@@ -417,16 +408,17 @@
   }
 
   .btn {
-    @apply flex-shrink-0 cursor-pointer whitespace-nowrap rounded border border-line-strong bg-paper px-3.5 py-2 text-[13px] font-medium text-ink;
+    @apply flex-shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-line-strong bg-paper px-4 py-2 text-sm font-medium text-ink;
   }
   .btn:hover {
     @apply bg-surface;
   }
+  /* Google AI primary CTA — #1a73e8 pill, white text, darker blue on hover. */
   .btn-primary {
-    @apply border-ink bg-ink text-paper;
+    @apply border-brand bg-brand text-white;
   }
   .btn-primary:hover {
-    @apply bg-black;
+    @apply border-[#174ea6] bg-[#174ea6];
   }
   .btn-danger {
     @apply border-line-strong text-risk-critical;
@@ -598,11 +590,11 @@
      always in that context today (layout.tsx), so it's styled for it directly rather than scoped
      under `.topbar`. */
   .command-trigger {
-    @apply flex min-w-[220px] items-center gap-2 rounded-full border border-transparent bg-white px-4 py-2 text-[13px] text-ink-muted;
+    @apply flex min-w-[220px] items-center gap-2 rounded-full border border-transparent bg-[#f0f4f9] px-4 py-2 text-[13px] text-ink-muted;
   }
   .command-trigger:hover {
     @apply text-ink-secondary;
-    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
+    box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.25);
   }
   .command-trigger .kbd {
     @apply ml-auto;

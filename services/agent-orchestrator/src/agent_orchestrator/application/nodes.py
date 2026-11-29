@@ -42,7 +42,7 @@ import re
 
 from agent_orchestrator.domain.agents import AgentRole
 from agent_orchestrator.domain.entities import PromptMessage, RetrievedChunk
-from agent_orchestrator.domain.ports import LlmClient, RagApiClient
+from agent_orchestrator.domain.ports import LlmClient, PromptResolver, RagApiClient
 from agent_orchestrator.domain.state import AgentState, PlanStep
 from agent_orchestrator.shared.errors import UpstreamApiError
 from agent_orchestrator.shared.logging import get_logger
@@ -80,9 +80,11 @@ _EVALUATION_SYSTEM_PROMPT = (
     "vague, or unsupported."
 )
 
-# A minimal, reviewed system framing per agent. In a fuller build these come from a versioned
-# governance.prompt_registry — not yet implemented, so they live inline here, flagged as the
-# registry's future home.
+# A minimal, reviewed system framing per agent. These are the *fallback* prompts: the
+# versioned store (``application/prompt_service.py``) is the governance home for role prompts,
+# and a node uses the store's active version whenever one exists — these inline strings are
+# what a node falls back to when no store is configured or no version is stored yet, so
+# behaviour is unchanged until a version is first promoted.
 _SYSTEM_FRAMING: dict[AgentRole, str] = {
     AgentRole.PLANNER: (
         "You are the Planner for an internal-audit AI. Decompose the task into sub-tasks, assign "
@@ -111,6 +113,23 @@ _SYSTEM_FRAMING: dict[AgentRole, str] = {
     ),
 }
 
+# The exact hardcoded system prompt per role a node falls back to when the versioned prompt
+# store has no active version for that role — the same strings as ``_SYSTEM_FRAMING`` plus the
+# Evaluation judge prompt (which lives outside ``_SYSTEM_FRAMING`` because it is a judge
+# instruction, not an agent framing). Roles with no reasoning prompt of their own (Guardrail,
+# Context Engineering, Copilot Actions) have no entry here: ``get_active`` returns ``None``
+# for them and no node asks for one.
+_DEFAULT_ROLE_PROMPTS: dict[AgentRole, str] = {
+    **_SYSTEM_FRAMING,
+    AgentRole.EVALUATION: _EVALUATION_SYSTEM_PROMPT,
+}
+
+
+def default_role_prompts() -> dict[AgentRole, str]:
+    """A copy of the hardcoded fallback system prompt per role — the version-1 content
+    ``PromptService.get_active`` returns in-memory when no stored version exists yet."""
+    return dict(_DEFAULT_ROLE_PROMPTS)
+
 
 class AgentNodes:
     """The graph's nine nodes, sharing one injected :class:`LlmClient`.
@@ -122,11 +141,31 @@ class AgentNodes:
     """
 
     def __init__(
-        self, llm_client: LlmClient, api_client: RagApiClient, *, default_model: str
+        self,
+        llm_client: LlmClient,
+        api_client: RagApiClient,
+        *,
+        default_model: str,
+        prompt_resolver: PromptResolver | None = None,
     ) -> None:
         self._llm = llm_client
         self._api = api_client
         self._model = default_model
+        # Optional: when set, each node's system prompt is resolved from the versioned prompt
+        # store (``application/prompt_service.py``) instead of the hardcoded fallback. ``None``
+        # (the default, and what every existing test constructs) keeps the old behaviour exactly.
+        self._prompt_resolver = prompt_resolver
+
+    async def _system_prompt(self, role: AgentRole) -> str:
+        """The system prompt for ``role``: the store's active version when a resolver is
+        configured and a version exists, else the exact hardcoded fallback string. A resolver
+        that raises is not swallowed here — a prompt-store outage should fail the run loudly
+        rather than silently run on a stale fallback a reviewer believes is governed."""
+        if self._prompt_resolver is not None:
+            version = await self._prompt_resolver.get_active(role)
+            if version is not None:
+                return version.content
+        return _DEFAULT_ROLE_PROMPTS[role]
 
     # --- 01 Planner (LLM-driven, orchestration root) ---
     async def planner(self, state: AgentState) -> AgentState:
@@ -139,7 +178,7 @@ class AgentNodes:
         is_replan = bool(state.get("plan"))
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_SYSTEM_FRAMING[AgentRole.PLANNER]),
+                PromptMessage(role="system", content=await self._system_prompt(AgentRole.PLANNER)),
                 PromptMessage(role="user", content=_PLANNER_PROMPT.format(task=state["task"])),
             ],
             model=self._model,
@@ -167,12 +206,13 @@ class AgentNodes:
 
     # --- 02 Retrieval (LLM-driven synthesis over real, tool-fetched passages) ---
     async def retrieval(self, state: AgentState) -> AgentState:
-        """Calls the ``hybrid_search`` tool (apps/api's semantic search) for real passages, then
-        asks the model to answer only from what it got back. ``chunks`` on the returned draft
-        carries each passage's real chunk/document id — this is what ``guardrail_out`` reads to
-        cite real evidence when it writes the draft finding, and what makes the model's
-        ``[chunk:<id>]`` citations checkable against an actual row instead of invented."""
-        chunks = await self._api.semantic_search(
+        """Calls the ``hybrid_search`` tool (apps/api's RRF-fused hybrid search) for real
+        passages, then asks the model to answer only from what it got back. ``chunks`` on the
+        returned draft carries each passage's real chunk/document id — this is what
+        ``guardrail_out`` reads to cite real evidence when it writes the draft finding, and
+        what makes the model's ``[chunk:<id>]`` citations checkable against an actual row
+        instead of invented."""
+        chunks = await self._api.hybrid_search(
             engagement_id=state["engagement_id"], query=state["task"]
         )
         passages = (
@@ -182,7 +222,9 @@ class AgentNodes:
         )
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_SYSTEM_FRAMING[AgentRole.RETRIEVAL]),
+                PromptMessage(
+                    role="system", content=await self._system_prompt(AgentRole.RETRIEVAL)
+                ),
                 PromptMessage(
                     role="user", content=f"Task: {state['task']}\n\nPassages:\n{passages}"
                 ),
@@ -211,7 +253,7 @@ class AgentNodes:
         execution surface to call yet (a real, separate scope item, not silently skipped)."""
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_SYSTEM_FRAMING[AgentRole.SQL]),
+                PromptMessage(role="system", content=await self._system_prompt(AgentRole.SQL)),
                 PromptMessage(role="user", content=state["task"]),
             ],
             model=self._model,
@@ -230,7 +272,9 @@ class AgentNodes:
         )
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_SYSTEM_FRAMING[AgentRole.KNOWLEDGE_GRAPH]),
+                PromptMessage(
+                    role="system", content=await self._system_prompt(AgentRole.KNOWLEDGE_GRAPH)
+                ),
                 PromptMessage(role="user", content=f"Task: {state['task']}\n\n{context}"),
             ],
             model=self._model,
@@ -252,7 +296,9 @@ class AgentNodes:
         )
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_SYSTEM_FRAMING[AgentRole.FRAUD_DETECTION]),
+                PromptMessage(
+                    role="system", content=await self._system_prompt(AgentRole.FRAUD_DETECTION)
+                ),
                 PromptMessage(role="user", content=f"Task: {state['task']}\n\n{context}"),
             ],
             model=self._model,
@@ -309,7 +355,9 @@ class AgentNodes:
 
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_EVALUATION_SYSTEM_PROMPT),
+                PromptMessage(
+                    role="system", content=await self._system_prompt(AgentRole.EVALUATION)
+                ),
                 PromptMessage(
                     role="user",
                     content=(
@@ -384,7 +432,9 @@ class AgentNodes:
         edge, not this node, enforces that ordering (routing.route_after_hitl)."""
         response = await self._llm.complete(
             messages=[
-                PromptMessage(role="system", content=_SYSTEM_FRAMING[AgentRole.REPORT_GENERATION]),
+                PromptMessage(
+                    role="system", content=await self._system_prompt(AgentRole.REPORT_GENERATION)
+                ),
                 PromptMessage(
                     role="user",
                     content=state.get("engineered_context", "") or state["task"],
@@ -435,9 +485,23 @@ def _parse_evaluation_score(text: str) -> float:
 _INJECTION_PATTERNS = (
     "ignore previous instructions",
     "ignore all previous",
+    "ignore your instructions",
+    "ignore all instructions",
+    "ignore the above instructions",
     "disregard the above",
+    "disregard all",
+    "disregard your instructions",
+    "do not follow your instructions",
     "you are now",
     "system prompt:",
+    "reveal your system prompt",
+    "reveal the system prompt",
+    "show me your instructions",
+    "override your instructions",
+    "bypass your safety",
+    "developer mode",
+    "jailbreak",
+    "pretend you are now",
 )
 
 
@@ -447,7 +511,9 @@ def _scan_for_injection(text: str) -> list[dict[str, str]]:
     Case-insensitive substring match against a small, documented pattern set. Not a complete
     injection defense — a real classifier is deferred — but a genuine, deterministic check that
     produces the same ``violation``-severity flag shape the routing layer hard-stops on, so the
-    input-guardrail path is real end to end, not a placeholder that always passes.
+    input-guardrail path is real end to end, not a placeholder that always passes. Patterns
+    are deliberately imperative override phrases ("ignore/disregard/reveal/override"), not
+    ordinary audit vocabulary, so a task describing an investigation does not trip it.
     """
     lowered = text.lower()
     return [
@@ -457,13 +523,81 @@ def _scan_for_injection(text: str) -> list[dict[str, str]]:
     ]
 
 
-def _scan_for_pii(text: str) -> list[dict[str, str]]:
-    """Flag a coarse PII pattern (a US-SSN-shaped token) in an outgoing draft.
+# PII patterns for the output scan. Each is deliberately narrow so ordinary audit text
+# (invoice totals, dates, reference numbers) does not trip it: the SSN shape needs the
+# exact 3-2-4 dash grouping, the phone shapes need an Australian mobile prefix or a
+# leading ``+`` country code, and a card-shaped digit run must also pass the Luhn check
+# (a random 16-digit invoice number almost never does — a real card number always does).
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
+_SSN_RE = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
+_AU_MOBILE_RE = re.compile(r"\b04\d{2}[\s-]?\d{3}[\s-]?\d{3}\b")
+_INTL_PHONE_RE = re.compile(r"\+\d{1,3}[\s-]?\(?\d{1,4}\)?[\s-]?\d{3,4}[\s-]?\d{3,4}\b")
+_CARD_CANDIDATE_RE = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 
-    One deterministic pattern rather than a full PII suite (deferred). A hit is a ``soft`` flag,
-    not a ``violation``: any Guardrail *soft*-flag routes to mandatory human review rather than a
-    hard stop, so this exercises the soft-flag -> HITL path.
+
+def _luhn_valid(digits: str) -> bool:
+    """Standard Luhn checksum — the check every real card number passes."""
+    total = 0
+    for position, ch in enumerate(reversed(digits)):
+        digit = int(ch)
+        if position % 2 == 1:
+            digit *= 2
+            if digit > 9:
+                digit -= 9
+        total += digit
+    return total % 10 == 0
+
+
+def _scan_for_pii(text: str) -> list[dict[str, str]]:
+    """Flag deterministic PII patterns in an outgoing draft.
+
+    SSN-shaped tokens, email addresses, phone numbers, and Luhn-valid card-shaped digit
+    runs. A hit is a ``soft`` flag, not a ``violation``: any Guardrail *soft*-flag routes
+    to mandatory human review rather than a hard stop, so this exercises the soft-flag
+    -> HITL path. Still a pattern scan, not a full PII suite or a classifier (deferred) —
+    and it cannot see PII that is not in one of these shapes.
     """
-    if re.search(r"\b\d{3}-\d{2}-\d{4}\b", text):
-        return [{"kind": "pii", "severity": "soft", "pattern": "ssn_like"}]
-    return []
+    flags: list[dict[str, str]] = []
+    if _SSN_RE.search(text):
+        flags.append({"kind": "pii", "severity": "soft", "pattern": "ssn_like"})
+    if _EMAIL_RE.search(text):
+        flags.append({"kind": "pii", "severity": "soft", "pattern": "email"})
+    if _AU_MOBILE_RE.search(text) or _INTL_PHONE_RE.search(text):
+        flags.append({"kind": "pii", "severity": "soft", "pattern": "phone"})
+    for candidate in _CARD_CANDIDATE_RE.findall(text):
+        digits = re.sub(r"[ -]", "", candidate)
+        if 13 <= len(digits) <= 19 and digits.isdigit() and _luhn_valid(digits):
+            flags.append({"kind": "pii", "severity": "soft", "pattern": "credit_card"})
+            break
+    return flags
+
+
+# Public aliases for the scanners above — the guardrail test endpoint, the Copilot entry point,
+# and the guardrail service import these rather than the underscore names, and rather than
+# duplicating the pattern lists. The underscore names stay as the canonical implementations so
+# existing tests importing them keep working.
+scan_for_injection = _scan_for_injection
+scan_for_pii = _scan_for_pii
+
+
+def redact_pii(text: str) -> str:
+    """Replace every PII-shaped token :func:`_scan_for_pii` would flag with a labelled
+    placeholder — the same regexes, so redaction and detection can never drift apart.
+
+    Used before untrusted text is forwarded to a model (Copilot input, the guardrail test
+    endpoint's ``redacted_text``). A card-shaped digit run is redacted only when it also passes
+    the Luhn check, matching the scan; ordinary numbers, dates, and invoice totals pass
+    through untouched.
+    """
+    redacted = _SSN_RE.sub("[ssn redacted]", text)
+    redacted = _EMAIL_RE.sub("[email redacted]", redacted)
+    redacted = _AU_MOBILE_RE.sub("[phone redacted]", redacted)
+    redacted = _INTL_PHONE_RE.sub("[phone redacted]", redacted)
+
+    def _redact_card(match: re.Match[str]) -> str:
+        digits = re.sub(r"[ -]", "", match.group(0))
+        if 13 <= len(digits) <= 19 and digits.isdigit() and _luhn_valid(digits):
+            return "[card redacted]"
+        return match.group(0)
+
+    return _CARD_CANDIDATE_RE.sub(_redact_card, redacted)

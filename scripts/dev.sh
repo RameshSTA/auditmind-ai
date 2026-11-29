@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 #
-# One-command local dev startup (macOS). Brings up Postgres + Neo4j + the API (with the dev-auth
-# overlay so the frontend's dev sign-in actually authenticates), seeds the fixed demo engagement
-# and personas, then runs the frontend dev server in the foreground and opens it in the browser.
+# One-command local dev startup (macOS and Linux). Brings up Postgres + Neo4j + the API and the
+# agent-orchestrator (with the dev-auth overlay so the frontend's dev sign-in actually
+# authenticates), seeds the fixed demo engagement and personas, then runs the frontend dev
+# server in the foreground and opens it in the browser.
 #
 # Usage: ./scripts/dev.sh
 # Stop:  Ctrl+C stops the frontend; run ./scripts/stop.sh to also stop the Docker services.
+#
+# Prerequisites: Docker (Desktop on macOS, Engine on Linux) running, Node.js + npm, Python
+# 3.12 (only needed to seed the demo engagement — `make setup` creates the venv for it).
+# No OpenAI/API key is needed for the core flow (upload → search → scan → findings →
+# report): embeddings are local BGE-M3 and the rule engine + ML ensemble run in-process.
+# An `AGENT_LLM_API_KEY` in the shell or a gitignored root `.env` is only needed for the
+# AI Copilot and investigation-agent LLM calls; without it those return a clear typed
+# error and everything else still works.
 
 set -euo pipefail
 
@@ -32,14 +41,15 @@ ok "Docker is running"
 
 command -v npm > /dev/null 2>&1 || fail "npm not found — install Node.js first (https://nodejs.org)."
 
-# --- 2. Backend: Postgres, Neo4j, migrations, API ---
-# (Not agent-orchestrator — it has no UI wired to it yet, so starting it wouldn't change what you
-# see; it only adds startup time and another thing that could fail. Start it separately with
-# `docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml up -d agent-migrate
-# agent-orchestrator` if you're working on that service specifically.)
-info "Starting backend services (Postgres, Neo4j, API)..."
+# --- 2. Backend: Postgres, Neo4j, migrations, API + agent-orchestrator ---
+# The agent service IS started here (it used to be skipped on the grounds that no UI was wired
+# to it — that is no longer true: the Copilot panel and Investigations workspace both call it,
+# and its HITL resume path is part of the product). Compose orders it after agent-migrate,
+# which itself waits for the apps/api migration (FKs into identity.*). No LLM key is needed
+# for it to boot — without AGENT_LLM_API_KEY it starts and every non-LLM step still works.
+info "Starting backend services (Postgres, Neo4j, API, agent-orchestrator)..."
 docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml up -d \
-  postgres neo4j migrate api
+  postgres neo4j migrate agent-migrate api agent-orchestrator
 
 info "Waiting for the API to be ready..."
 for i in $(seq 1 30); do
@@ -53,11 +63,31 @@ for i in $(seq 1 30); do
   sleep 2
 done
 
+info "Waiting for the agent-orchestrator to be ready..."
+agent_ready=0
+for i in $(seq 1 30); do
+  if curl -sf http://localhost:8001/readyz > /dev/null 2>&1; then
+    ok "Agent-orchestrator is ready (http://localhost:8001)"
+    agent_ready=1
+    break
+  fi
+  sleep 2
+done
+if [ "$agent_ready" -eq 0 ]; then
+  # Warn-only, not fatal: the core flow (upload → search → scan → findings → report) does
+  # not need the agent service. Copilot and Investigations will fail until it is up — see
+  # its logs with `docker compose logs agent-orchestrator`.
+  warn "Agent-orchestrator did not become ready — continuing without it (Copilot and Investigations will be unavailable)."
+  warn "Check: docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml logs agent-orchestrator"
+fi
+
 # --- 3. Seed demo data (idempotent — safe to run every time) ---
-# Needs a Python with `psycopg` importable. The plain system `python3` on macOS usually doesn't
-# have it; apps/api's own venv already does (a real dependency of that app, not installed just for
-# this). Falls back to creating that venv via `make setup` if it doesn't exist yet, rather than
-# silently failing the seed step the way an earlier version of this script did.
+# Needs a Python with `bcrypt` (an apps/api dependency, so its venv has it) and `psycopg`
+# or `psycopg2` (NOT an apps/api dependency — nothing in `make setup` installs it, which
+# is why the seed used to fail on a fresh machine with only a warning). Install the
+# binary psycopg wheel into the venv as seed-only tooling when it is missing, so the
+# seed step actually works instead of silently leaving the demo engagement unseeded
+# (and sign-in broken) behind a warn-only log line.
 if [ -x "apps/api/.venv/bin/python3" ]; then
   SEED_PYTHON="apps/api/.venv/bin/python3"
 elif command -v python3.12 > /dev/null 2>&1; then
@@ -68,6 +98,15 @@ else
   warn "No apps/api/.venv and no python3.12 found — skipping demo data seed."
   warn "Install Python 3.12, then run: make setup && ./scripts/dev.sh"
   SEED_PYTHON=""
+fi
+
+if [ -n "$SEED_PYTHON" ]; then
+  if ! "$SEED_PYTHON" -c "import psycopg" 2> /dev/null \
+    && ! "$SEED_PYTHON" -c "import psycopg2" 2> /dev/null; then
+    info "Installing psycopg (seed tooling only) into apps/api/.venv..."
+    "$SEED_PYTHON" -m pip install -q "psycopg[binary]>=3.2,<4.0" > /tmp/auditmind_psycopg.log 2>&1 \
+      || warn "Could not install psycopg — see /tmp/auditmind_psycopg.log (seed will fail with a clear error, not silently)"
+  fi
 fi
 
 if [ -n "$SEED_PYTHON" ]; then
@@ -85,10 +124,20 @@ if [ ! -d "apps/web/node_modules" ]; then
 fi
 
 # --- 5. Open the browser once the frontend is up, then run the dev server in the foreground ---
+# `open` is macOS; `xdg-open` is the Linux equivalent; with neither, print the URL and move on.
+open_url() {
+  if command -v open > /dev/null 2>&1; then
+    open "$1"
+  elif command -v xdg-open > /dev/null 2>&1; then
+    xdg-open "$1" > /dev/null 2>&1
+  else
+    echo "Open $1 in your browser."
+  fi
+}
 (
   for i in $(seq 1 30); do
     if curl -sf http://localhost:3000 > /dev/null 2>&1; then
-      open "http://localhost:3000"
+      open_url "http://localhost:3000"
       break
     fi
     sleep 1

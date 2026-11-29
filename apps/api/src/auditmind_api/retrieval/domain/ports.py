@@ -18,7 +18,11 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from auditmind_api.retrieval.domain.entities import ChunkText, SearchResult
+from auditmind_api.retrieval.domain.entities import (
+    ChunkText,
+    EmbeddingJob,
+    SearchResult,
+)
 
 
 class ChunkSearchIndex(Protocol):
@@ -64,3 +68,18 @@ class ChunkVectorIndex(Protocol):
         query_embedding: list[float],
         limit: int = 20,
     ) -> list[SearchResult]: ...
+
+
+class EmbeddingJobRepository(Protocol):
+    """Persists ``EmbeddingJob`` records (``retrieval.embedding_jobs``) — the store behind the
+    asynchronous embedding jobs. This context's own port, not a shared import, the same
+    convention as every other repository port: the application layer depends only on this
+    shape, and the Postgres adapter lives in ``infrastructure/``."""
+
+    async def create(self, job: EmbeddingJob) -> EmbeddingJob: ...
+
+    async def update(self, job: EmbeddingJob) -> EmbeddingJob: ...
+
+    async def get(self, job_id: str) -> EmbeddingJob | None: ...
+
+    async def list_for_document(self, document_id: str) -> list[EmbeddingJob]: ...

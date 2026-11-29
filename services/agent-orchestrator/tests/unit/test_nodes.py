@@ -64,10 +64,16 @@ async def test_planner_increments_retry_count_only_on_replan() -> None:
     assert result["retry_count"] == 1
 
 
-async def test_retrieval_node_calls_semantic_search_and_grounds_the_prompt() -> None:
+async def test_retrieval_node_calls_hybrid_search_and_grounds_the_prompt() -> None:
     llm = FakeLlmClient(default_text="cited passage")
     chunk = RetrievedChunk(
-        chunk_id="c1", document_id="d1", text="the invoice was duplicated", rank=1
+        chunk_id="c1",
+        document_id="d1",
+        text="the invoice was duplicated",
+        rank=0.032,
+        keyword_rank=1,
+        semantic_rank=2,
+        fused_score=0.032,
     )
     api = FakeApiClient(chunks=[chunk])
     nodes = AgentNodes(llm, api, default_model="fast-model")
@@ -83,7 +89,7 @@ async def test_retrieval_node_calls_semantic_search_and_grounds_the_prompt() -> 
                     "chunk_id": "c1",
                     "document_id": "d1",
                     "text": "the invoice was duplicated",
-                    "rank": 1,
+                    "rank": 0.032,
                 }
             ],
         }

@@ -10,7 +10,10 @@ from typing import Any
 
 import pytest
 
-from auditmind_api.risk.application.exceptions import InvalidAnomalyTransitionError
+from auditmind_api.risk.application.exceptions import (
+    InvalidAnomalyTransitionError,
+    InvalidTransactionRecordsError,
+)
 from auditmind_api.risk.application.services import RiskService
 from auditmind_api.risk.domain.entities import (
     Anomaly,
@@ -131,6 +134,13 @@ class FakeVendorCentralitySource:
         return self.counts
 
 
+class FailingVendorCentralitySource:
+    """Stands in for a Neo4j outage: the centrality lookup raises instead of returning."""
+
+    async def get_vendor_transaction_counts(self, *, engagement_id: str) -> dict[str, int]:
+        raise RuntimeError("Neo4j unavailable")
+
+
 @pytest.fixture
 def transaction_repo() -> FakeTransactionRepository:
     return FakeTransactionRepository()
@@ -183,6 +193,45 @@ async def test_import_transactions_persists_records(
     assert len(result) == 1
     assert result[0].engagement_id == "eng-1"
     assert result[0].amount == Decimal("500.00")
+
+
+async def test_import_transactions_rejects_a_batch_with_an_unpersistable_record(
+    transaction_repo: FakeTransactionRepository, anomaly_repo: FakeAnomalyRepository
+) -> None:
+    """A record missing its amount used to crash with a bare ``KeyError`` halfway through
+    the batch; now the whole batch is rejected up front with a per-record report, and
+    nothing — not even the valid records in the same batch — is persisted."""
+    service = make_service(transaction_repo, anomaly_repo)
+    records = [
+        transaction_record(amount="500.00", transaction_date=date(2026, 1, 1)),
+        {"currency": "USD", "source_system": "manual_import"},  # no amount, date, payload
+    ]
+
+    with pytest.raises(InvalidTransactionRecordsError) as exc_info:
+        await service.import_transactions(
+            engagement_id="eng-1", records=records, created_by="user-1"
+        )
+
+    assert not exc_info.value.report.is_valid
+    assert exc_info.value.report.invalid_record_indices == (1,)
+    assert exc_info.value.report.total_records == 2
+    assert len(transaction_repo.transactions) == 0
+
+
+async def test_import_transactions_still_imports_a_duplicate_batch_for_the_rule_engine(
+    transaction_repo: FakeTransactionRepository, anomaly_repo: FakeAnomalyRepository
+) -> None:
+    """Two identical records in one batch are a data-quality *warning*, not an error: the
+    duplicate-payment rule exists to flag exactly this, so the import must let it through
+    rather than hide the signal at the door."""
+    service = make_service(transaction_repo, anomaly_repo)
+    record = transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))
+
+    result = await service.import_transactions(
+        engagement_id="eng-1", records=[record, dict(record)], created_by="user-1"
+    )
+
+    assert len(result) == 2
 
 
 async def test_scan_detects_a_round_dollar_transaction(
@@ -408,6 +457,30 @@ async def test_compute_risk_scores_omits_graph_centrality_when_vendor_unresolved
 
     scores = await service.compute_risk_scores(engagement_id="eng-1")
 
+    assert "graph_centrality" not in scores[0].contributing_factors
+
+
+async def test_compute_risk_scores_still_scores_when_the_graph_store_is_down(
+    transaction_repo: FakeTransactionRepository, anomaly_repo: FakeAnomalyRepository
+) -> None:
+    """A Neo4j outage must degrade scoring to rule-engine + ML-only, never abort it: every
+    transaction still gets a score, just without the graph-centrality factor."""
+    service = make_service(
+        transaction_repo,
+        anomaly_repo,
+        vendor_centrality_source=FailingVendorCentralitySource(),  # type: ignore[arg-type]
+    )
+    await service.import_transactions(
+        engagement_id="eng-1",
+        records=[
+            transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))
+        ],
+        created_by="user-1",
+    )
+
+    scores = await service.compute_risk_scores(engagement_id="eng-1")
+
+    assert len(scores) == 1
     assert "graph_centrality" not in scores[0].contributing_factors
 
 

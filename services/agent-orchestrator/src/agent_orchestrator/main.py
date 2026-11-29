@@ -17,9 +17,18 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 
 from agent_orchestrator.application.copilot_chat_service import CopilotChatService
+from agent_orchestrator.application.eval_service import EvalCase, EvalRunService
 from agent_orchestrator.application.evaluation import EvaluationService
+from agent_orchestrator.application.guardrail_service import GuardrailService
 from agent_orchestrator.application.orchestrator import OrchestrationService
-from agent_orchestrator.domain.agents import HitlDecision
+from agent_orchestrator.application.prompt_service import PromptService
+from agent_orchestrator.domain.agents import AgentRole, HitlDecision
+from agent_orchestrator.domain.entities import RetrievedChunk
+from agent_orchestrator.infrastructure.checkpointer import (
+    close_checkpointer,
+    get_checkpointer_backend,
+    init_checkpointer,
+)
 from agent_orchestrator.infrastructure.repositories import (
     PostgresHitlRepository,
     PostgresRunRepository,
@@ -27,18 +36,28 @@ from agent_orchestrator.infrastructure.repositories import (
 from agent_orchestrator.interface.dependencies import (
     get_copilot_chat_service,
     get_current_db_user_id,
+    get_eval_run_service,
     get_evaluation_service,
+    get_guardrail_service,
     get_hitl_repository,
     get_orchestration_service,
+    get_prompt_service,
     get_run_repository,
     require_engagement_member,
+    require_prompt_manager,
 )
 from agent_orchestrator.interface.schemas import (
+    CreatePromptRequest,
+    EvalRunResponse,
     EvaluationMetricsResponse,
+    GuardrailTestRequest,
+    GuardrailTestResponse,
     HitlInterruptResponse,
     MessageResponse,
+    PromptVersionResponse,
     ResolveCheckpointRequest,
     ResolveHitlRequest,
+    RunEvalsRequest,
     RunResponse,
     SendMessageRequest,
     StartRunRequest,
@@ -70,12 +89,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     configure_logging(settings.log_level)
     app.state.jwks_client = JWKSClient(jwks_uri=settings.entra_jwks_uri)
+    # Durable checkpoints: the investigation graph's HITL pauses must survive a restart,
+    # so the Postgres checkpointer is initialised here (once per process) and closed on
+    # shutdown. If Postgres is unreachable it falls back to the shared in-memory saver
+    # with a warning — the service still boots, it just loses HITL durability.
+    await init_checkpointer(settings)
     logger.info(
         "startup_complete",
         environment=settings.environment,
         llm_provider_configured=settings.llm_provider_configured,
+        checkpointer_backend=get_checkpointer_backend(),
     )
     yield
+    await close_checkpointer()
     logger.info("shutdown_complete")
 
 
@@ -102,6 +128,12 @@ def create_app() -> FastAPI:
         structlog.contextvars.bind_contextvars(trace_id=trace_id, path=request.url.path)
         response = await call_next(request)
         response.headers["x-trace-id"] = trace_id
+        # Security headers (optimisation, 29 Nov 2026) — same set as apps/api's
+        # main.py, so both services present the same response contract.
+        response.headers["x-content-type-options"] = "nosniff"
+        response.headers["x-frame-options"] = "DENY"
+        response.headers["referrer-policy"] = "no-referrer"
+        response.headers["cross-origin-opener-policy"] = "same-origin"
         return response
 
     @app.get("/healthz", tags=["health"])
@@ -295,6 +327,147 @@ def create_app() -> FastAPI:
         why this is not a golden-dataset grading harness)."""
         metrics = await evaluation_service.compute_metrics(engagement_id)
         return EvaluationMetricsResponse.from_entity(metrics)
+
+    @app.post("/v1/prompts", tags=["prompts"], status_code=201)
+    async def create_prompt_version(
+        body: CreatePromptRequest,
+        user_id: str = Depends(get_current_db_user_id),
+        _manager: AuthenticatedUser = Depends(require_prompt_manager),
+        prompt_service: PromptService = Depends(get_prompt_service),
+    ) -> PromptVersionResponse:
+        """Creates a new *draft* prompt version for a role — it becomes live only via promote.
+        A governance act, so writes are gated to Auditor/ComplianceManager JWT roles (prompt
+        versions are global-by-role, with no engagement to check membership against)."""
+        version = await prompt_service.create_version(
+            role=body.role,
+            content=body.content,
+            model_alias=body.model_alias,
+            created_by=user_id,
+        )
+        return PromptVersionResponse.from_entity(version)
+
+    @app.get("/v1/prompts", tags=["prompts"])
+    async def list_prompt_versions(
+        role: AgentRole | None = None,
+        _user_id: str = Depends(get_current_db_user_id),
+        prompt_service: PromptService = Depends(get_prompt_service),
+    ) -> list[PromptVersionResponse]:
+        """Lists stored prompt versions, newest first — optionally narrowed to one role with
+        ``?role=<role>``. The in-memory version-1 fallback is not listed: it is not a stored
+        version (see ``application/prompt_service.py``)."""
+        versions = await prompt_service.list_versions(role)
+        return [PromptVersionResponse.from_entity(v) for v in versions]
+
+    @app.get("/v1/prompts/{version_id}", tags=["prompts"])
+    async def get_prompt_version(
+        version_id: str,
+        _user_id: str = Depends(get_current_db_user_id),
+        prompt_service: PromptService = Depends(get_prompt_service),
+    ) -> PromptVersionResponse:
+        """One stored prompt version by id. The ``"default-<role>"`` fallback sentinel is not a
+        stored version and 404s here — use ``GET /v1/prompts?role=<role>`` to see what is live
+        for a role, stored or fallback."""
+        version = await prompt_service.get_version(version_id)
+        if version is None:
+            raise NotFoundError(f"No prompt version {version_id}.")
+        return PromptVersionResponse.from_entity(version)
+
+    @app.post("/v1/prompts/{version_id}/promote", tags=["prompts"])
+    async def promote_prompt_version(
+        version_id: str,
+        _user_id: str = Depends(get_current_db_user_id),
+        _manager: AuthenticatedUser = Depends(require_prompt_manager),
+        prompt_service: PromptService = Depends(get_prompt_service),
+    ) -> PromptVersionResponse:
+        """Makes a version the role's active one, archiving the previously active version — the
+        next graph run resolves its system prompts from it."""
+        version = await prompt_service.promote(version_id)
+        return PromptVersionResponse.from_entity(version)
+
+    @app.post("/v1/prompts/{version_id}/rollback", tags=["prompts"])
+    async def rollback_prompt_version(
+        version_id: str,
+        _user_id: str = Depends(get_current_db_user_id),
+        _manager: AuthenticatedUser = Depends(require_prompt_manager),
+        prompt_service: PromptService = Depends(get_prompt_service),
+    ) -> PromptVersionResponse:
+        """Rollback is promote-by-another-name: the chosen (older) version becomes active and
+        the current active one is archived."""
+        version = await prompt_service.rollback(version_id)
+        return PromptVersionResponse.from_entity(version)
+
+    @app.post(
+        "/v1/engagements/{engagement_id}/evals/run", tags=["evaluation"], status_code=201
+    )
+    async def run_retrieval_evals(
+        engagement_id: str,
+        body: RunEvalsRequest,
+        user_id: str = Depends(get_current_db_user_id),
+        _membership: str = Depends(require_engagement_member(*_CAN_START_RUNS)),
+        eval_run_service: EvalRunService = Depends(get_eval_run_service),
+    ) -> EvalRunResponse:
+        """Runs deterministic citation-hygiene evals over the supplied answer/passage cases and
+        persists the run. The LLM-as-judge score runs when a provider is configured and degrades
+        to ``judge_available: false`` / ``judge_score: null`` when it is not — the run still
+        completes (see ``application/eval_service.py``)."""
+        cases = [
+            EvalCase(
+                answer=case.answer,
+                passages=[
+                    RetrievedChunk(
+                        chunk_id=passage.chunk_id,
+                        document_id="",
+                        text=passage.text,
+                        rank=index,
+                    )
+                    for index, passage in enumerate(case.passages)
+                ],
+            )
+            for case in body.cases
+        ]
+        run = await eval_run_service.run_evals(
+            engagement_id=engagement_id, cases=cases, created_by=user_id
+        )
+        return EvalRunResponse.from_entity(run)
+
+    @app.get("/v1/engagements/{engagement_id}/evals/runs", tags=["evaluation"])
+    async def list_eval_runs(
+        engagement_id: str,
+        _membership: str = Depends(require_engagement_member()),
+        eval_run_service: EvalRunService = Depends(get_eval_run_service),
+    ) -> list[EvalRunResponse]:
+        """Lists this engagement's persisted eval runs, newest first."""
+        runs = await eval_run_service.list_runs(engagement_id)
+        return [EvalRunResponse.from_entity(r) for r in runs]
+
+    @app.get("/v1/engagements/{engagement_id}/evals/runs/{run_id}", tags=["evaluation"])
+    async def get_eval_run(
+        engagement_id: str,
+        run_id: str,
+        _membership: str = Depends(require_engagement_member()),
+        eval_run_service: EvalRunService = Depends(get_eval_run_service),
+    ) -> EvalRunResponse:
+        run = await eval_run_service.get_run(run_id)
+        if run is None or run.engagement_id != engagement_id:
+            raise NotFoundError(f"No eval run {run_id} on engagement {engagement_id}.")
+        return EvalRunResponse.from_entity(run)
+
+    @app.post("/v1/guardrails/test", tags=["guardrails"])
+    async def test_guardrails(
+        body: GuardrailTestRequest,
+        _user: AuthenticatedUser = Depends(get_current_user),
+        guardrail_service: GuardrailService = Depends(get_guardrail_service),
+    ) -> GuardrailTestResponse:
+        """Scans one text with the same deterministic injection/PII scanners the graph's
+        guardrails use — no model call, no persistence. ``blocked`` is true exactly when an
+        injection pattern hits; PII is reported and redacted, never a block."""
+        result = guardrail_service.test_text(body.text)
+        return GuardrailTestResponse(
+            blocked=result.blocked,
+            redacted_text=result.redacted_text,
+            pii_hits=[dict(hit) for hit in result.pii_hits],
+            injection_hits=[dict(hit) for hit in result.injection_hits],
+        )
 
     return app
 

@@ -11,7 +11,8 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { bffGet } from "@/lib/client-api";
-import type { EvaluationMetrics } from "@/lib/types";
+import { evalMeanCoverage, evalPassRate, latestEvalRun } from "@/lib/engineering";
+import type { EvalRun, EvaluationMetrics } from "@/lib/types";
 import { ErrorNotice, StatusText } from "@/components/ui";
 
 function StatusCounts({ counts }: { counts: Record<string, number> }) {
@@ -32,6 +33,10 @@ export function EvaluationPanel({ engagementId }: { engagementId: string }) {
   const { data, isLoading, error } = useQuery({
     queryKey: ["evaluation-metrics", engagementId],
     queryFn: () => bffGet<EvaluationMetrics>(`/api/bff/engagements/${engagementId}/evaluation`),
+  });
+  const evalRuns = useQuery({
+    queryKey: ["eval-runs", engagementId],
+    queryFn: () => bffGet<EvalRun[]>(`/api/bff/engagements/${engagementId}/evals/runs`),
   });
 
   return (
@@ -58,6 +63,12 @@ export function EvaluationPanel({ engagementId }: { engagementId: string }) {
             No agent runs yet. Start one on the AI Copilot tab to see evaluation metrics here.
           </p>
         ) : null}
+
+        <LatestEvalRunSection
+          isLoading={evalRuns.isLoading}
+          error={evalRuns.error}
+          runs={evalRuns.data}
+        />
 
         {data && data.total_runs > 0 ? (
           <>
@@ -160,6 +171,55 @@ export function EvaluationPanel({ engagementId }: { engagementId: string }) {
         ) : null}
       </section>
     </div>
+  );
+}
+
+/**
+ * Latest persisted retrieval-eval run (citation hygiene over supplied answer/passage cases) —
+ * a different lens from the agent-run metrics above, so it gets its own section rather than
+ * being folded into them.
+ */
+function LatestEvalRunSection({
+  isLoading,
+  error,
+  runs,
+}: {
+  isLoading: boolean;
+  error: unknown;
+  runs: EvalRun[] | undefined;
+}) {
+  const latest = runs ? latestEvalRun(runs) : null;
+  return (
+    <>
+      <h3 className="mt-6">Latest retrieval eval run</h3>
+      {isLoading ? <p className="muted mt-1.5">Loading eval runs…</p> : null}
+      {error ? (
+        <div className="mt-1.5">
+          <ErrorNotice error={error} />
+        </div>
+      ) : null}
+      {!isLoading && !error && !latest ? (
+        <p className="muted mt-1.5">No retrieval eval runs yet.</p>
+      ) : null}
+      {latest ? (
+        <p className="muted mt-1.5">
+          {(() => {
+            const passRate = evalPassRate(latest);
+            const coverage = evalMeanCoverage(latest);
+            return (
+              <>
+                {passRate === null
+                  ? "No cases evaluated"
+                  : `${(passRate * 100).toFixed(0)}% passed (${latest.pass_count}/${latest.case_count} cases)`}{" "}
+                · mean citation coverage{" "}
+                {coverage === null ? "—" : `${(coverage * 100).toFixed(0)}%`} · LLM judge{" "}
+                {latest.judge_available ? "available" : "not available"}.
+              </>
+            );
+          })()}
+        </p>
+      ) : null}
+    </>
   );
 }
 

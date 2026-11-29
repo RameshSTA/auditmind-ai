@@ -11,7 +11,13 @@ from auditmind_api.identity.interface.dependencies import (
 )
 from auditmind_api.risk.application.model_validation import ModelValidationResult
 from auditmind_api.risk.application.services import RiskService
-from auditmind_api.risk.domain.entities import Anomaly, AnomalyStatus, RiskScore, Transaction
+from auditmind_api.risk.domain.entities import (
+    Anomaly,
+    AnomalyStatus,
+    DataQualityReportRecord,
+    RiskScore,
+    Transaction,
+)
 from auditmind_api.risk.interface.dependencies import get_risk_service
 from auditmind_api.risk.interface.schemas import (
     DispositionAnomalyRequest,
@@ -19,6 +25,7 @@ from auditmind_api.risk.interface.schemas import (
     ScanRequest,
     transaction_record_to_service_input,
 )
+from auditmind_api.shared.errors import NotFoundError
 from auditmind_api.shared.metrics import anomalies_detected_total, risk_scores_computed_total
 from auditmind_api.shared.roles import (
     CAN_AUTHOR_FINDINGS,
@@ -63,6 +70,21 @@ def _risk_score_response(score: RiskScore) -> dict[str, object]:
         "score_version": score.score_version,
         "contributing_factors": score.contributing_factors,
         "computed_at": score.computed_at.isoformat(),
+    }
+
+
+def _data_quality_report_response(report: DataQualityReportRecord) -> dict[str, object]:
+    return {
+        "id": report.id,
+        "engagement_id": report.engagement_id,
+        "batch_id": report.batch_id,
+        "total_records": report.total_records,
+        "error_count": report.error_count,
+        "warning_count": report.warning_count,
+        "is_valid": report.is_valid,
+        "issues": list(report.issues),
+        "created_by": report.created_by,
+        "created_at": report.created_at.isoformat(),
     }
 
 
@@ -176,6 +198,34 @@ async def list_risk_scores(
 ) -> list[dict[str, object]]:
     scores = await risk_service.list_risk_scores(membership.engagement_id)
     return [_risk_score_response(s) for s in scores]
+
+
+@router.get("/v1/engagements/{engagement_id}/data-quality-reports")
+async def list_data_quality_reports(
+    membership: EngagementMembership = Depends(require_engagement_member(*CAN_READ_FINDINGS)),
+    risk_service: RiskService = Depends(get_risk_service),
+) -> list[dict[str, object]]:
+    """Lists an engagement's persisted data-quality reports, newest first — one per import
+    batch, valid or invalid. This is how a caller finds the report (and its ``batch_id``)
+    for an import: the import response itself is unchanged (still just the transactions),
+    so the report is retrieved here rather than inline."""
+    reports = await risk_service.list_data_quality_reports(membership.engagement_id)
+    return [_data_quality_report_response(r) for r in reports]
+
+
+@router.get("/v1/engagements/{engagement_id}/data-quality-reports/{report_id}")
+async def get_data_quality_report(
+    report_id: str,
+    membership: EngagementMembership = Depends(require_engagement_member(*CAN_READ_FINDINGS)),
+    risk_service: RiskService = Depends(get_risk_service),
+) -> dict[str, object]:
+    """One persisted data-quality report, including the per-record issues. A report from
+    another engagement 404s rather than leaking its existence (the RLS policy on
+    ``risk.data_quality_reports`` backs the same boundary at the database)."""
+    report = await risk_service.get_data_quality_report(report_id)
+    if report.engagement_id != membership.engagement_id:
+        raise NotFoundError(f"Data-quality report {report_id} not found.")
+    return _data_quality_report_response(report)
 
 
 def _model_validation_response(result: ModelValidationResult) -> dict[str, object]:

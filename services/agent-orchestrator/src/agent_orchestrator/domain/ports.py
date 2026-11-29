@@ -14,15 +14,23 @@ exists, and makes swapping the underlying model a gateway-config change rather t
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Protocol
 
-from agent_orchestrator.domain.agents import HitlDecision, RunStatus
+from agent_orchestrator.domain.agents import (
+    AgentRole,
+    HitlDecision,
+    PromptVersionStatus,
+    RunStatus,
+)
 from agent_orchestrator.domain.entities import (
     AgentRun,
+    EvalRun,
     HitlInterrupt,
     Message,
     ModelResponse,
     PromptMessage,
+    PromptVersion,
     RetrievedChunk,
 )
 
@@ -67,9 +75,16 @@ class RunRepository(Protocol):
 class ApiSearchClient(Protocol):
     """Real evidence retrieval against apps/api's own search endpoints — the ``hybrid_search``
     tool (``application/tool_registry.py``). A specialist node calls this, not the LLM, to gather
-    real passages before it ever drafts anything — the LLM only ever sees what this returns."""
+    real passages before it ever drafts anything — the LLM only ever sees what this returns.
 
-    async def semantic_search(
+    This is the *fused* hybrid search (``GET .../search/hybrid``): one call runs the keyword
+    leg and the semantic leg and combines them with reciprocal rank fusion, so the agent
+    always searches both ways at once instead of picking one leg and missing what the
+    other would have found. The old semantic-only call was the same tool in name only —
+    the registry already called it ``hybrid_search`` while the port called the semantic
+    leg behind it."""
+
+    async def hybrid_search(
         self, *, engagement_id: str, query: str, limit: int = 5
     ) -> list[RetrievedChunk]: ...
 
@@ -183,3 +198,51 @@ class MessageRepository(Protocol):
     async def get_message(self, message_id: str) -> Message | None: ...
 
     async def list_messages(self, *, engagement_id: str, user_id: str) -> list[Message]: ...
+
+
+class PromptResolver(Protocol):
+    """Read-only prompt resolution — the narrow port :class:`AgentNodes` depends on, so a node
+    never knows whether its system prompt came from the versioned store or the hardcoded
+    fallback. The full read/write surface is :class:`PromptVersionRepository` below; the
+    resolver is deliberately the one method a running graph needs."""
+
+    async def get_active(self, role: AgentRole) -> PromptVersion | None: ...
+
+
+class PromptVersionRepository(Protocol):
+    """Persistence for ``agent.prompt_versions`` — the versioned system-prompt store.
+
+    Global-by-role (no ``engagement_id``): the same wording governs every engagement, so the
+    engagement-membership RLS pattern the other ``agent.*`` tables use cannot apply — see the
+    migration's tenancy note. The one-active-version-per-role invariant is enforced twice: by
+    the partial unique index in the migration, and by ``PromptService.promote`` archiving the
+    previously active version before activating the new one.
+    """
+
+    async def create(self, version: PromptVersion) -> PromptVersion: ...
+
+    async def get_by_id(self, version_id: str) -> PromptVersion | None: ...
+
+    async def list_by_role(self, role: AgentRole | None) -> list[PromptVersion]: ...
+
+    async def get_active(self, role: AgentRole) -> PromptVersion | None: ...
+
+    async def set_status(
+        self,
+        version_id: str,
+        *,
+        status: PromptVersionStatus,
+        promoted_at: datetime | None = None,
+    ) -> PromptVersion | None: ...
+
+
+class EvalRunRepository(Protocol):
+    """Persistence for ``agent.eval_runs`` — append-only: a run is created complete, never
+    updated afterwards, so there is no ``set_status`` here. Engagement-scoped like
+    ``agent.runs`` (same RLS membership policy in the migration)."""
+
+    async def create(self, run: EvalRun) -> EvalRun: ...
+
+    async def get_by_id(self, run_id: str) -> EvalRun | None: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[EvalRun]: ...

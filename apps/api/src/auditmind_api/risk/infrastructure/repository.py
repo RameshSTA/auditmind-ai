@@ -14,14 +14,73 @@ from auditmind_api.risk.domain.entities import (
     AnomalySeverity,
     AnomalyStatus,
     AnomalyType,
+    DataQualityReportRecord,
     RiskScore,
     Transaction,
 )
 from auditmind_api.risk.infrastructure.models import (
     AnomalyModel,
+    DataQualityReportModel,
     RiskScoreModel,
     TransactionModel,
 )
+
+
+def _to_data_quality_report_entity(model: DataQualityReportModel) -> DataQualityReportRecord:
+    return DataQualityReportRecord(
+        id=str(model.id),
+        engagement_id=str(model.engagement_id),
+        batch_id=str(model.batch_id),
+        total_records=model.total_records,
+        error_count=model.error_count,
+        warning_count=model.warning_count,
+        is_valid=model.is_valid,
+        issues=tuple(dict(issue) for issue in model.issues),
+        created_by=str(model.created_by),
+        created_at=model.created_at,
+    )
+
+
+class PostgresDataQualityReportRepository:
+    """Append-only: ``record`` inserts, ``get``/``list_for_engagement`` read. There is no
+    update or delete method — the migration grants SELECT/INSERT only."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def record(self, report: DataQualityReportRecord) -> DataQualityReportRecord:
+        model = DataQualityReportModel(
+            id=uuid.UUID(report.id),
+            engagement_id=uuid.UUID(report.engagement_id),
+            batch_id=uuid.UUID(report.batch_id),
+            total_records=report.total_records,
+            error_count=report.error_count,
+            warning_count=report.warning_count,
+            is_valid=report.is_valid,
+            issues=[dict(issue) for issue in report.issues],
+            created_by=uuid.UUID(report.created_by),
+        )
+        self._session.add(model)
+        await self._session.flush()
+        await self._session.refresh(model)
+        return _to_data_quality_report_entity(model)
+
+    async def get(self, report_id: str) -> DataQualityReportRecord | None:
+        result = await self._session.execute(
+            select(DataQualityReportModel).where(DataQualityReportModel.id == report_id)
+        )
+        model = result.scalars().first()
+        return _to_data_quality_report_entity(model) if model else None
+
+    async def list_for_engagement(self, engagement_id: str) -> list[DataQualityReportRecord]:
+        result = await self._session.execute(
+            select(DataQualityReportModel)
+            .where(DataQualityReportModel.engagement_id == engagement_id)
+            .order_by(
+                DataQualityReportModel.created_at.desc(), DataQualityReportModel.id.desc()
+            )
+        )
+        return [_to_data_quality_report_entity(m) for m in result.scalars().all()]
 
 
 def _to_transaction_entity(model: TransactionModel) -> Transaction:

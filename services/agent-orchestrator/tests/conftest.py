@@ -142,7 +142,7 @@ class FakeLlmClient:
 class FakeApiClient:
     """A fake :class:`~agent_orchestrator.domain.ports.RagApiClient` — the same fakes-over-ports
     discipline as :class:`FakeLlmClient`, so node/graph/orchestrator tests exercise the real RAG
-    wiring (a node really calls ``self._api.semantic_search(...)`` and gets back real-shaped
+    wiring (a node really calls ``self._api.hybrid_search(...)`` and gets back real-shaped
     :class:`RetrievedChunk` values) with no network call to apps/api.
 
     ``chunks``/``anomalies``/``risk_scores``/``vendors`` are canned responses a test pre-seeds;
@@ -157,7 +157,7 @@ class FakeApiClient:
     submitted: list[dict[str, object]] = field(default_factory=list)
     next_finding_id: str = "finding-1"
 
-    async def semantic_search(
+    async def hybrid_search(
         self, *, engagement_id: str, query: str, limit: int = 5
     ) -> list[RetrievedChunk]:
         return self.chunks

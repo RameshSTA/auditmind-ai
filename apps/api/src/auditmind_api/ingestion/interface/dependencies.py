@@ -13,6 +13,7 @@ from auditmind_api.ingestion.infrastructure.parsers import default_parser_router
 from auditmind_api.ingestion.infrastructure.repository import (
     PostgresChunkRepository,
     PostgresDocumentRepository,
+    PostgresPipelineRunRepository,
 )
 from auditmind_api.shared.database import get_db_session
 from auditmind_api.shared.settings import Settings, get_settings
@@ -27,4 +28,5 @@ def get_ingestion_service(
         chunk_repository=PostgresChunkRepository(session),
         blob_storage=LocalFilesystemBlobStorage(Path(settings.blob_storage_root)),
         parser_router=default_parser_router(),
+        pipeline_run_recorder=PostgresPipelineRunRepository(session),
     )

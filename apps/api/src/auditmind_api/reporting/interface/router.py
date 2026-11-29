@@ -64,9 +64,10 @@ async def create_finding(
 ) -> dict[str, object]:
     """Records a new draft finding.
 
-    Every finding created through this endpoint is manually authored — there is no agent
-    orchestrator yet to produce ``source_run_id``-linked findings, so a human recording an
-    observation directly is the only path to a finding at all.
+    Every finding created through this endpoint is manually authored — a human recording
+    an observation directly. The investigation agent drafts findings through the same
+    reporting service (via its ``submit_finding_draft`` tool call), so both paths land
+    as drafts behind the identical confirm/reject gate below.
     """
     finding = await reporting_service.create_finding(
         engagement_id=membership.engagement_id,

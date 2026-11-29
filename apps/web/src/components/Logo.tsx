@@ -34,8 +34,12 @@ export function LogoMark({ size = 24 }: { size?: number }) {
 export function Logo({ size = 28 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2.5">
-      <LogoMark size={size} />
-      <span className="brand">AuditMind AI</span>
+      <span className="text-brand">
+        <LogoMark size={size} />
+      </span>
+      <span className="brand">
+        AuditMind <span className="brand-ai">AI</span>
+      </span>
     </span>
   );
 }

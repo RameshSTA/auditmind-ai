@@ -10,11 +10,39 @@ from __future__ import annotations
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Computed, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Computed, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import TSVECTOR, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from auditmind_api.shared.orm_base import Base
+
+
+class PipelineRunModel(Base):
+    """One row per ``IngestionService.ingest_document`` call — the persisted audit record of
+    the pipeline run. ``document_id`` is nullable because the run is created before its
+    document row exists (and stays null if storage fails before the document is created).
+    """
+
+    __tablename__ = "pipeline_runs"
+    __table_args__ = {"schema": "ingestion"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    engagement_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("identity.engagements.id"), nullable=False, index=True
+    )
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ingestion.documents.id"), nullable=True, index=True
+    )
+    status: Mapped[str] = mapped_column(String, nullable=False, default="running")
+    stage: Mapped[str] = mapped_column(String, nullable=False, default="received")
+    rows_in: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rows_deduped: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    chunks_created: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class DocumentModel(Base):

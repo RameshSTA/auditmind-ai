@@ -75,18 +75,24 @@ const config: Config = {
           low: "rgb(var(--risk-low) / <alpha-value>)",
           "low-bg": "rgb(var(--risk-low-bg) / <alpha-value>)",
         },
-        // The topbar's masthead color (globals.css's `.topbar`) — deliberately invariant across
-        // light/dark theme, same reasoning as the risk tones: it's brand identity, not a surface
-        // that should flip with the reader's theme preference.
+        // Google AI blue — #1a73e8 (rgb 26 115 232), the single accent colour.
+        // Topbar/brand is deliberately this blue in light mode; it stays the
+        // same blue in dark mode (brand identity, not a surface).
         brand: "rgb(var(--brand) / <alpha-value>)",
+        google: {
+          DEFAULT: "#1a73e8",
+          dark: "#174ea6",
+          light: "#e8f0fe",
+          text: "#1967d2",
+        },
       },
       fontFamily: {
-        // Self-hosted via next/font/google in layout.tsx (--font-inter / --font-jetbrains-mono) —
-        // never a runtime Google Fonts request, so this works offline and has no CSP/render-
-        // blocking cost. The literal family names are the fallback if the CSS variable is ever
-        // unset (e.g. a component rendered outside RootLayout in a test).
+        // Google AI format: Google Sans first (self-hosted via next/font/google
+        // in layout.tsx as --font-google-sans), Roboto/Arial fallbacks.
         sans: [
-          "var(--font-inter)",
+          "var(--font-google-sans)",
+          "Google Sans",
+          "Roboto",
           "-apple-system",
           "BlinkMacSystemFont",
           "Segoe UI",
@@ -98,6 +104,7 @@ const config: Config = {
       },
       borderRadius: {
         DEFAULT: "6px",
+        google: "24px",
       },
     },
   },

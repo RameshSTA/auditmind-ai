@@ -9,9 +9,22 @@ from auditmind_api.risk.domain.entities import (
     Anomaly,
     AnomalyStatus,
     AnomalyType,
+    DataQualityReportRecord,
     RiskScore,
     Transaction,
 )
+
+
+class DataQualityReportRecorder(Protocol):
+    """Persistence for data-quality reports — the audit record of every import batch,
+    valid or invalid. Append-only: there is deliberately no update or delete method,
+    matching the migration's SELECT/INSERT-only grants."""
+
+    async def record(self, report: DataQualityReportRecord) -> DataQualityReportRecord: ...
+
+    async def get(self, report_id: str) -> DataQualityReportRecord | None: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[DataQualityReportRecord]: ...
 
 
 class TransactionRepository(Protocol):

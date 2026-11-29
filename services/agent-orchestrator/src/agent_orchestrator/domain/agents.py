@@ -86,6 +86,20 @@ class HitlDecision(str, Enum):
     EDIT = "edit"
 
 
+class PromptVersionStatus(str, Enum):
+    """Lifecycle of one stored prompt version (``agent.prompt_versions``).
+
+    Exactly one version per role is ``ACTIVE`` at a time (enforced by a partial unique index in
+    the migration and by ``PromptService.promote`` archiving the previously active version);
+    a new version starts ``DRAFT`` and only becomes ``ACTIVE`` via promote; ``ARCHIVED`` versions
+    are kept for audit/rollback and are never deleted.
+    """
+
+    DRAFT = "draft"
+    ACTIVE = "active"
+    ARCHIVED = "archived"
+
+
 class MessageRole(str, Enum):
     """Who authored one AI Copilot chat message (``agent.messages`` — the conversational layer
     added alongside the existing task-form/run pipeline, not a replacement for it)."""

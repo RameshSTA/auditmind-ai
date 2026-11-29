@@ -31,7 +31,7 @@ from auditmind_api.reporting.domain.ports import (
     ReportFileStorage,
     ReportRepository,
 )
-from auditmind_api.shared.errors import NotFoundError
+from auditmind_api.shared.errors import NotFoundError, ValidationError
 
 _SEVERITY_ORDER: dict[FindingSeverity, int] = {
     FindingSeverity.CRITICAL: 0,
@@ -129,7 +129,17 @@ class ReportingService:
         control_id: str | None = None,
     ) -> Finding:
         """Records a new finding, always ``draft`` — nothing is audit-ready until a human
-        confirms it."""
+        confirms it.
+
+        A blank title or description is rejected here, in the service, not only by the
+        HTTP schema (``Field(min_length=1)`` lets a whitespace-only string through,
+        and the investigation agent drafts findings through this service with no schema
+        at all): a blank finding would otherwise flow into a report as an empty heading.
+        """
+        if not title.strip():
+            raise ValidationError("A finding requires a non-empty title.")
+        if not description.strip():
+            raise ValidationError("A finding requires a non-empty description.")
         finding = Finding(
             id=str(uuid.uuid4()),
             engagement_id=engagement_id,
@@ -152,7 +162,12 @@ class ReportingService:
         see ``ChunkLookup``'s docstring for why this is needed even though Row-Level Security
         already governs the read: a user who is a member of two engagements could otherwise cite a
         chunk from one engagement on a finding that belongs to the other.
+
+        A whitespace-only citation is rejected for the same reason as a blank finding title
+        (see ``create_finding``): it would render in a report as an empty quotation.
         """
+        if not citation_text.strip():
+            raise ValidationError("Evidence requires a non-empty citation text.")
         finding = await self._findings.get(finding_id)
         if finding is None:
             raise NotFoundError(f"Finding {finding_id} not found.")

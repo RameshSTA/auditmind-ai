@@ -12,6 +12,7 @@ from auditmind_api.risk.infrastructure.neo4j_vendor_centrality import (
 )
 from auditmind_api.risk.infrastructure.repository import (
     PostgresAnomalyRepository,
+    PostgresDataQualityReportRepository,
     PostgresRiskScoreRepository,
     PostgresTransactionRepository,
 )
@@ -26,4 +27,5 @@ def get_risk_service(session: AsyncSession = Depends(get_db_session)) -> RiskSer
         audit_recorder=PostgresAuditTrailRecorder(session),
         risk_score_repository=PostgresRiskScoreRepository(session),
         vendor_centrality_source=Neo4jVendorCentralitySource(get_neo4j_driver()),
+        data_quality_report_recorder=PostgresDataQualityReportRepository(session),
     )

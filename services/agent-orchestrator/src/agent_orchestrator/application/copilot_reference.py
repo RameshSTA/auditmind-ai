@@ -16,7 +16,8 @@ real data, not a mockup. Everything is scoped to one engagement (one audit) at a
 
 Pages and what they actually do:
 - Documents & Evidence: upload a document (any engagement member can), generate semantic \
-embeddings for it, then keyword or semantic search across all uploaded evidence.
+embeddings for it, then hybrid search (fused keyword + semantic, the default) across all \
+uploaded evidence.
 - Findings: draft a finding (Auditor, FraudAnalyst, or ComplianceManager can draft); an Auditor or \
 FraudAnalyst must then confirm or reject it — every finding requires this human sign-off before it \
 counts for anything.

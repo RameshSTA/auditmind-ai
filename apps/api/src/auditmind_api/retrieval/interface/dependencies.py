@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable, Coroutine
 from functools import lru_cache
+from typing import Any
 
+import structlog
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +17,28 @@ from auditmind_api.retrieval.infrastructure.bge_m3_embedding_generator import (
 )
 from auditmind_api.retrieval.infrastructure.chunk_text_source import PostgresChunkTextSource
 from auditmind_api.retrieval.infrastructure.embedding_index import PgVectorChunkIndex
+from auditmind_api.retrieval.infrastructure.embedding_job_repository import (
+    PostgresEmbeddingJobRepository,
+)
 from auditmind_api.retrieval.infrastructure.search_index import PostgresFullTextSearchIndex
-from auditmind_api.shared.database import get_db_session
+from auditmind_api.shared.database import get_db_session, get_session_factory, set_rls_user_context
+
+logger = structlog.get_logger(__name__)
+
+
+def build_retrieval_service(
+    session: AsyncSession, embedding_generator: EmbeddingGenerator
+) -> RetrievalService:
+    """Builds a :class:`RetrievalService` bound to one session — the single construction site
+    for both the request-scoped dependency below and the background embedding-job runner,
+    so the two can never drift apart (same indexes, same job repository)."""
+    return RetrievalService(
+        chunk_search_index=PostgresFullTextSearchIndex(session),
+        chunk_text_source=PostgresChunkTextSource(session),
+        embedding_generator=embedding_generator,
+        chunk_vector_index=PgVectorChunkIndex(session),
+        embedding_job_repository=PostgresEmbeddingJobRepository(session),
+    )
 
 
 @lru_cache(maxsize=1)
@@ -32,9 +55,59 @@ def get_retrieval_service(
     session: AsyncSession = Depends(get_db_session),
     embedding_generator: EmbeddingGenerator = Depends(get_embedding_generator),
 ) -> RetrievalService:
-    return RetrievalService(
-        chunk_search_index=PostgresFullTextSearchIndex(session),
-        chunk_text_source=PostgresChunkTextSource(session),
-        embedding_generator=embedding_generator,
-        chunk_vector_index=PgVectorChunkIndex(session),
-    )
+    return build_retrieval_service(session, embedding_generator)
+
+
+async def run_embedding_job_in_background(
+    *,
+    job_id: str,
+    engagement_id: str,
+    document_id: str,
+    user_id: str,
+) -> None:
+    """Runs one async embedding job to completion on a *fresh* session of its own.
+
+    This is the fix for the original background-task wiring, which handed FastAPI's
+    ``BackgroundTasks`` the request-scoped service — whose session belongs to the request
+    that already answered (``get_db_session`` commits and closes it once the 202 response
+    is sent). A background task running on that closed session fails before it can mark
+    the job ``running``, so the job sat in ``pending`` forever with no error recorded —
+    the exact failure a real user hits the first time they embed a document
+    asynchronously. This runner instead opens a new session from the process-wide
+    factory, re-binds the same RLS user context (the job's rows are engagement-scoped,
+    so the background write is still access-checked by the database), and commits the
+    outcome itself — success or the ``failed`` status ``run_embedding_job`` recorded
+    before re-raising. A failure is logged and swallowed here: the job row already
+    carries the error for the user to poll, and re-raising from a background task would
+    only add a server traceback for a failure that is already recorded.
+    """
+    factory = get_session_factory()
+    async with factory() as session:
+        await set_rls_user_context(session, user_id=user_id)
+        service = build_retrieval_service(session, get_embedding_generator())
+        try:
+            await service.run_embedding_job(
+                job_id=job_id, engagement_id=engagement_id, document_id=document_id
+            )
+        except Exception as exc:
+            # Persist the FAILED status recorded on the job row before giving up; without
+            # this commit the failure would be rolled back with the session and the job
+            # would look merely "pending" forever.
+            await session.commit()
+            logger.warning(
+                "embedding_job_failed",
+                job_id=job_id,
+                engagement_id=engagement_id,
+                document_id=document_id,
+                error=str(exc),
+            )
+            return
+        await session.commit()
+
+
+def get_embedding_job_background_runner() -> Callable[..., Coroutine[Any, Any, None]]:
+    """Returns the background-task callable for embedding jobs as a dependency, so tests can
+    override this one callable with a fake (driving their fake service) without ever
+    touching the real session factory — the same override seam every other service in
+    this codebase gets via ``app.dependency_overrides``."""
+    return run_embedding_job_in_background

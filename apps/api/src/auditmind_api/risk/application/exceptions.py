@@ -4,7 +4,22 @@ from __future__ import annotations
 
 from fastapi import status
 
-from auditmind_api.shared.errors import AuditMindError
+from auditmind_api.risk.application.data_quality import DataQualityReport
+from auditmind_api.shared.errors import AuditMindError, ValidationError
+
+
+class InvalidTransactionRecordsError(ValidationError):
+    """Raised when a transaction import batch fails the data-quality checks in
+    ``risk/application/data_quality.py`` — the same 422 the shared ``ValidationError``
+    maps to, carrying the full per-record report so the caller can fix exactly the
+    records that failed instead of guessing from a bare message."""
+
+    type_slug = "invalid-transaction-records"
+    title = "Transaction records failed data-quality checks"
+
+    def __init__(self, report: DataQualityReport) -> None:
+        self.report = report
+        super().__init__(detail=report.summary())
 
 
 class InvalidAnomalyTransitionError(AuditMindError):

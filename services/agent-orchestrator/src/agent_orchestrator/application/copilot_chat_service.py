@@ -21,14 +21,18 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 from agent_orchestrator.application.copilot_reference import PLATFORM_REFERENCE
+from agent_orchestrator.application.llm_usage import LlmUsageRecord, UsageLedger
+from agent_orchestrator.application.nodes import redact_pii, scan_for_injection, scan_for_pii
 from agent_orchestrator.application.orchestrator import OrchestrationService
 from agent_orchestrator.domain.agents import HitlDecision, MessageRole, MessageType, RunStatus
-from agent_orchestrator.domain.entities import Message, PromptMessage
+from agent_orchestrator.domain.entities import Message, ModelResponse, PromptMessage
 from agent_orchestrator.domain.ports import HitlRepository, LlmClient, MessageRepository
 from agent_orchestrator.shared.errors import NotFoundError, ValidationError
 from agent_orchestrator.shared.logging import get_logger
@@ -143,7 +147,13 @@ class CopilotChatService:
         orchestration_service: OrchestrationService,
         default_model: str,
         actions: list[CopilotAction] | None = None,
+        usage_ledger: UsageLedger | None = None,
     ) -> None:
+        """``usage_ledger`` is optional (default ``None``): when supplied, every router
+        LLM call this service makes is recorded in it (model alias, token counts from
+        the response, wall-clock latency). Recording never changes routing, prompts,
+        or the reply — and a ledger failure never fails the chat turn. Existing
+        callers constructing the service without a ledger are unaffected."""
         self._llm = llm_client
         self._messages = message_repository
         self._hitl = hitl_repository
@@ -151,6 +161,7 @@ class CopilotChatService:
         self._model = default_model
         self._actions = actions or []
         self._actions_by_name = {a.name: a for a in self._actions}
+        self._usage_ledger = usage_ledger
 
     def _system_prompt(self) -> str:
         action_list = (
@@ -160,6 +171,25 @@ class CopilotChatService:
         return _ROUTER_SYSTEM_PROMPT_TEMPLATE.format(
             platform_reference=PLATFORM_REFERENCE, action_list=action_list
         )
+
+    def _record_usage(self, response: ModelResponse, *, latency_ms: float) -> None:
+        """Records one router LLM call in the usage ledger, if one was supplied.
+        Best-effort by design: usage accounting must never fail a chat turn, so a
+        ledger error is logged and swallowed here, not raised."""
+        if self._usage_ledger is None:
+            return
+        try:
+            self._usage_ledger.record(
+                LlmUsageRecord(
+                    model_alias=response.model,
+                    prompt_tokens=response.input_tokens,
+                    completion_tokens=response.output_tokens,
+                    latency_ms=latency_ms,
+                    timestamp=datetime.now(UTC),
+                )
+            )
+        except Exception as exc:  # noqa: BLE001 — usage accounting must not break chat
+            logger.warning("copilot_usage_record_failed", error=str(exc))
 
     async def _persist(
         self,
@@ -190,29 +220,86 @@ class CopilotChatService:
     ) -> list[Message]:
         """Persists the user's turn, routes it, and returns every message this turn produced (the
         user's own message plus whatever the assistant responded with — usually one message,
-        occasionally the assistant's could grow to more than one in a future revision)."""
+        occasionally the assistant's could grow to more than one in a future revision).
+
+        Input guardrails run *before* the router LLM call — Copilot previously forwarded the raw
+        message straight to the model, with no scan at all (the graph's ``guardrail_in`` only
+        protects investigation runs started via ``start_run``). An injection hit is refused here
+        with a safe refusal and never reaches the LLM, a direct action, or an investigation; PII
+        is redacted out of the text the router actually sees, and the redaction is noted in the
+        assistant message's metadata.
+        """
+        injection_hits = scan_for_injection(content)
+        if injection_hits:
+            user_message = await self._persist(
+                engagement_id=engagement_id,
+                user_id=user_id,
+                role=MessageRole.USER,
+                message_type=MessageType.TEXT,
+                content=content,
+                metadata={"guardrail": "injection_blocked"},
+            )
+            refusal = await self._persist(
+                engagement_id=engagement_id,
+                user_id=user_id,
+                role=MessageRole.ASSISTANT,
+                message_type=MessageType.TEXT,
+                content=(
+                    "I can't help with that message — it looks like an attempt to override my "
+                    "instructions. If you have an audit question, please rephrase it and I'll "
+                    "help."
+                ),
+                metadata={
+                    "guardrail": "injection_blocked",
+                    "injection_hits": injection_hits,
+                },
+            )
+            logger.warning(
+                "copilot_injection_blocked",
+                engagement_id=engagement_id,
+                user_id=user_id,
+                patterns=[hit["pattern"] for hit in injection_hits],
+            )
+            return [user_message, refusal]
+
+        pii_hits = scan_for_pii(content)
+        forwarded_content = redact_pii(content) if pii_hits else content
+        pii_kinds = sorted({hit["pattern"] for hit in pii_hits})
+        # The redaction note, carried into whatever assistant message this turn persists — so
+        # the persisted row and the returned message agree, and the chat UI can show it.
+        redaction_note: dict[str, object] | None = (
+            {"pii_redacted": True, "pii_kinds": pii_kinds} if pii_hits else None
+        )
+
         user_message = await self._persist(
             engagement_id=engagement_id,
             user_id=user_id,
             role=MessageRole.USER,
             message_type=MessageType.TEXT,
             content=content,
+            metadata=redaction_note,
         )
 
+        router_started = time.perf_counter()
         router_response = await self._llm.complete(
             messages=[
                 PromptMessage(role="system", content=self._system_prompt()),
-                PromptMessage(role="user", content=content),
+                PromptMessage(role="user", content=forwarded_content),
             ],
             model=self._model,
+        )
+        self._record_usage(
+            router_response, latency_ms=(time.perf_counter() - router_started) * 1000
         )
         directive = _parse_directive(router_response.text)
 
         if directive.kind == "action":
-            assistant_message = await self._dispatch_action(engagement_id, user_id, directive)
+            assistant_message = await self._dispatch_action(
+                engagement_id, user_id, directive, extra_metadata=redaction_note
+            )
         elif directive.kind == "investigate":
             assistant_message = await self._dispatch_investigation(
-                engagement_id, user_id, directive
+                engagement_id, user_id, directive, extra_metadata=redaction_note
             )
         else:
             assistant_message = await self._persist(
@@ -221,11 +308,17 @@ class CopilotChatService:
                 role=MessageRole.ASSISTANT,
                 message_type=MessageType.TEXT,
                 content=directive.content,
+                metadata=redaction_note,
             )
         return [user_message, assistant_message]
 
     async def _dispatch_action(
-        self, engagement_id: str, user_id: str, directive: _Directive
+        self,
+        engagement_id: str,
+        user_id: str,
+        directive: _Directive,
+        *,
+        extra_metadata: dict[str, object] | None = None,
     ) -> Message:
         action = self._actions_by_name.get(directive.tool or "")
         if action is None:
@@ -237,6 +330,7 @@ class CopilotChatService:
                 content=(
                     f"I tried to use a tool called \"{directive.tool}\", but it isn't available."
                 ),
+                metadata=extra_metadata,
             )
         try:
             result = await action.handler(engagement_id=engagement_id, **directive.arguments)
@@ -248,7 +342,7 @@ class CopilotChatService:
                 role=MessageRole.ASSISTANT,
                 message_type=MessageType.ACTION_RESULT,
                 content=f"I tried to {action.description.lower()}, but it failed: {exc}",
-                metadata={"tool": action.name, "error": str(exc)},
+                metadata={"tool": action.name, "error": str(exc), **(extra_metadata or {})},
             )
         summary = action.result_formatter(result)
         return await self._persist(
@@ -257,11 +351,16 @@ class CopilotChatService:
             role=MessageRole.ASSISTANT,
             message_type=MessageType.ACTION_RESULT,
             content=summary,
-            metadata={"tool": action.name, "result": result},
+            metadata={"tool": action.name, "result": result, **(extra_metadata or {})},
         )
 
     async def _dispatch_investigation(
-        self, engagement_id: str, user_id: str, directive: _Directive
+        self,
+        engagement_id: str,
+        user_id: str,
+        directive: _Directive,
+        *,
+        extra_metadata: dict[str, object] | None = None,
     ) -> Message:
         run = await self._orchestration.start_run(
             engagement_id=engagement_id,
@@ -287,7 +386,7 @@ class CopilotChatService:
             message_type=MessageType.RUN_REFERENCE,
             content=f"{directive.content}\n\n{outcome}",
             run_id=run.id,
-            metadata={"run_status": run.status.value},
+            metadata={"run_status": run.status.value, **(extra_metadata or {})},
         )
 
     async def resolve_checkpoint(

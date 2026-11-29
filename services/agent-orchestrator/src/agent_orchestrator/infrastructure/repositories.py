@@ -11,17 +11,33 @@ list omits it, the database's doing, not a filter here.
 
 from __future__ import annotations
 
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agent_orchestrator.domain.agents import HitlDecision, MessageRole, MessageType, RunStatus
-from agent_orchestrator.domain.entities import AgentRun, HitlInterrupt, Message
+from agent_orchestrator.domain.agents import (
+    AgentRole,
+    HitlDecision,
+    MessageRole,
+    MessageType,
+    PromptVersionStatus,
+    RunStatus,
+)
+from agent_orchestrator.domain.entities import (
+    AgentRun,
+    EvalRun,
+    HitlInterrupt,
+    Message,
+    PromptVersion,
+)
 from agent_orchestrator.infrastructure.models import (
     AgentRunModel,
+    EvalRunModel,
     HitlInterruptModel,
     MessageModel,
+    PromptVersionModel,
 )
 
 
@@ -204,3 +220,139 @@ class PostgresMessageRepository:
             .order_by(MessageModel.created_at.asc())
         )
         return [_message_to_entity(m) for m in result.scalars().all()]
+
+
+def _prompt_version_to_entity(model: PromptVersionModel) -> PromptVersion:
+    return PromptVersion(
+        id=str(model.id),
+        role=AgentRole(model.role),
+        version=model.version,
+        content=model.content,
+        model_alias=model.model_alias,
+        status=PromptVersionStatus(model.status),
+        created_by=str(model.created_by) if model.created_by is not None else None,
+        created_at=model.created_at,
+        promoted_at=model.promoted_at,
+    )
+
+
+class PostgresPromptVersionRepository:
+    """``PromptVersionRepository`` backed by ``agent.prompt_versions``.
+
+    Global-by-role, so no engagement scoping applies here — the table's RLS policy is
+    deliberately permissive (``USING (true)``; see the migration) and the API layer gates
+    writes to Auditor/ComplianceManager JWT roles.
+    """
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self, version: PromptVersion) -> PromptVersion:
+        model = PromptVersionModel(
+            role=version.role.value,
+            version=version.version,
+            content=version.content,
+            model_alias=version.model_alias,
+            status=version.status.value,
+            created_by=uuid.UUID(version.created_by) if version.created_by is not None else None,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        return _prompt_version_to_entity(model)
+
+    async def get_by_id(self, version_id: str) -> PromptVersion | None:
+        result = await self._session.execute(
+            select(PromptVersionModel).where(PromptVersionModel.id == version_id)
+        )
+        model = result.scalar_one_or_none()
+        return _prompt_version_to_entity(model) if model is not None else None
+
+    async def list_by_role(self, role: AgentRole | None) -> list[PromptVersion]:
+        query = select(PromptVersionModel)
+        if role is not None:
+            query = query.where(PromptVersionModel.role == role.value)
+        result = await self._session.execute(
+            query.order_by(
+                PromptVersionModel.role.asc(),
+                PromptVersionModel.version.desc(),
+            )
+        )
+        return [_prompt_version_to_entity(m) for m in result.scalars().all()]
+
+    async def get_active(self, role: AgentRole) -> PromptVersion | None:
+        result = await self._session.execute(
+            select(PromptVersionModel)
+            .where(PromptVersionModel.role == role.value)
+            .where(PromptVersionModel.status == PromptVersionStatus.ACTIVE.value)
+        )
+        model = result.scalar_one_or_none()
+        return _prompt_version_to_entity(model) if model is not None else None
+
+    async def set_status(
+        self,
+        version_id: str,
+        *,
+        status: PromptVersionStatus,
+        promoted_at: datetime | None = None,
+    ) -> PromptVersion | None:
+        result = await self._session.execute(
+            select(PromptVersionModel).where(PromptVersionModel.id == version_id)
+        )
+        model = result.scalar_one_or_none()
+        if model is None:
+            return None
+        model.status = status.value
+        model.promoted_at = promoted_at
+        await self._session.flush()
+        return _prompt_version_to_entity(model)
+
+
+def _eval_run_to_entity(model: EvalRunModel) -> EvalRun:
+    return EvalRun(
+        id=str(model.id),
+        engagement_id=str(model.engagement_id),
+        status=model.status,
+        case_count=model.case_count,
+        pass_count=model.pass_count,
+        aggregate=model.aggregate,
+        created_by=str(model.created_by) if model.created_by is not None else None,
+        created_at=model.created_at,
+    )
+
+
+class PostgresEvalRunRepository:
+    """``EvalRunRepository`` backed by ``agent.eval_runs`` — append-only, like
+    ``agent.messages``: a run is created complete and never updated."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self, run: EvalRun) -> EvalRun:
+        model = EvalRunModel(
+            engagement_id=run.engagement_id,
+            status=run.status,
+            case_count=run.case_count,
+            pass_count=run.pass_count,
+            aggregate=run.aggregate,
+            created_by=uuid.UUID(run.created_by) if run.created_by is not None else None,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        return _eval_run_to_entity(model)
+
+    async def get_by_id(self, run_id: str) -> EvalRun | None:
+        result = await self._session.execute(
+            select(EvalRunModel).where(EvalRunModel.id == run_id)
+        )
+        model = result.scalar_one_or_none()
+        return _eval_run_to_entity(model) if model is not None else None
+
+    async def list_for_engagement(self, engagement_id: str) -> list[EvalRun]:
+        # The WHERE narrows an already-RLS-scoped result, matching every other repository's
+        # stated convention in this service.
+        result = await self._session.execute(
+            select(EvalRunModel)
+            .where(EvalRunModel.engagement_id == engagement_id)
+            .order_by(EvalRunModel.created_at.desc())
+        )
+        return [_eval_run_to_entity(m) for m in result.scalars().all()]

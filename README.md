@@ -16,7 +16,7 @@
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%2B%20React%2019-1c2a4a?style=for-the-badge)](#4-technology-stack)&nbsp;
 [![Agents](https://img.shields.io/badge/Agents-LangGraph%20%2B%20LiteLLM-6b4fa0?style=for-the-badge)](#5-ai-architecture)&nbsp;
 [![Data](https://img.shields.io/badge/Data-Postgres%20%2B%20pgvector%20%2B%20Neo4j-2c5f7c?style=for-the-badge)](#12-database-design)&nbsp;
-[![Tests](https://img.shields.io/badge/Unit%20Tests-241%20passing-2f6f3e?style=for-the-badge)](#16-testing)&nbsp;
+[![Tests](https://img.shields.io/badge/Unit%20Tests-403%20passing-2f6f3e?style=for-the-badge)](#16-testing)&nbsp;
 [![License](https://img.shields.io/badge/License-Proprietary-9b6b1f?style=for-the-badge)](#21-license)
 
 </div>
@@ -25,11 +25,13 @@
 
 <div align="center">
 
-### 🎬 Live Walkthrough
+### 🎬 Live Walkthrough — new design
 
-<img src="assets/demo-walkthrough.gif" alt="AuditMind AI demo walkthrough — sign in, evidence search, fraud detection, AI Copilot, findings sign-off, and report generation" width="90%"/>
+[![AuditMind AI walkthrough in the new Google AI design — the problem, upload evidence, hybrid search, risk scan, finding review, human sign-off, and report download](assets/demo-walkthrough.gif)](assets/demo-walkthrough-new-design.mp4)
 
-<sub>Recorded end-to-end against a live local stack (Postgres + Neo4j + FastAPI + LangGraph agent runtime + Next.js) with the checked-in sample engagement — nothing staged.</sub>
+<sub>72-second walkthrough ([MP4, 619 KB](assets/demo-walkthrough-new-design.mp4); GIF above is the inline preview) in the new Google AI design — clean white layout, blue #1a73e8, huge centred hero — showing the real flow in plain English: (1) the problem — auditors checking only a sample by hand; (2) upload evidence; (3) hybrid search with citations; (4) run the risk scan on every transaction; (5) review a finding in plain English; (6) confirm it — human sign-off; (7) download the report. **This is a rendered walkthrough of the new UI, not a screen recording of the live stack** — a fresh recording of the live app needs Docker (`make dev`), which was not available when this was made. Sample data only — no real client data.</sub>
+
+<sub>Earlier recording: the 41-second walkthrough ([MP4, 753 KB](assets/demo-walkthrough.mp4)) is a real screen recording of the app against the live local stack with the checked-in sample engagement ("FY2026 Q1 Accounts Payable Audit"), but it shows the earlier dark-blue UI, not the current Google AI rebuild in `apps/web`.</sub>
 
 </div>
 
@@ -134,9 +136,9 @@ specifically to stop the model from describing designed-but-unbuilt features as 
 
 Internal audit teams, forensic/fraud investigators, and GRC (governance, risk, compliance)
 analysts running a financial-controls engagement — the kind of work firms like the Big Four and
-internal audit functions at large enterprises perform. The platform models four engagement roles
-explicitly in its authorization layer: **Auditor**, **Fraud Analyst**, **Compliance Manager**, and
-a fourth, more limited role for read-mostly participants — every role-gated endpoint documented in
+internal audit functions at large enterprises perform. The platform models five engagement roles
+explicitly in its authorization layer (`identity/domain/entities.py`, `EngagementRole`):
+**Auditor**, **FraudAnalyst**, **ComplianceManager**, **CAE**, and **Admin** — every role-gated endpoint documented in
 this README states exactly which of these can call it.
 
 ### Key capabilities
@@ -185,7 +187,7 @@ this README states exactly which of these can call it.
 
 ### AI Features
 
-- Hybrid retrieval: Postgres full-text search (keyword) and pgvector similarity search (semantic), as two independent endpoints
+- Hybrid retrieval: Postgres full-text search (keyword) and pgvector similarity search (semantic), fused by reciprocal rank fusion into one default search (`GET /search/hybrid`); the two legs remain callable separately
 - ML fraud-scoring ensemble: Isolation Forest (`contamination="auto"`) + HDBSCAN (`min_cluster_size=5`) cohort clustering + vendor-tenure graph centrality, combined by fixed weights (`0.40 / 0.30 / 0.15 / 0.15`)
 - A dedicated model-validation endpoint: 5-fold stratified cross-validation, bootstrap cluster-stability analysis, and a per-signal ablation study
 - Neo4j knowledge graph for vendor entity resolution via Unicode (NFKC) normalization + case-folding — no fuzzy matching, a deterministic canonical key per vendor
@@ -403,11 +405,14 @@ flowchart TD
     REPORT --> END5([END])
 ```
 
-**RAG (two legs, not fused).** Upload → SHA-256 dedupe → parse → paragraph chunking into
-`ingestion.chunks` (generated `tsvector`) → a **separate** `POST .../embeddings` writes
-`retrieval.chunk_embeddings` (`vector(1024)`, BGE-M3 in-process, L2-normalized). Query time is
-`GET /search` (keyword) **or** `GET /search/semantic` (pgvector `<=>`). There is no
-reciprocal-rank fusion yet. Citations use chunk character offsets.
+**RAG (two legs, fused by default).** Upload → SHA-256 dedupe → parse → paragraph chunking into
+`ingestion.chunks` (generated `tsvector`) → an embedding step writes
+`retrieval.chunk_embeddings` (`vector(1024)`, BGE-M3 in-process, L2-normalized), synchronously
+(`POST .../embeddings`) or as an async job (`POST .../embeddings/jobs` → 202, pollable, with a
+per-document job history). Query time defaults to the fused search `GET /search/hybrid`
+(reciprocal rank fusion, k=60) — the Evidence panel, the BFF search route, and the investigation
+agent's retrieval tool all use it; `GET /search` (keyword) and `GET /search/semantic` (pgvector
+`<=>`) remain available as single legs. Citations use chunk character offsets.
 
 **Fraud intelligence lives in `apps/api` risk, not in the LLM.** Three forensic rules
 (Benford MAD, duplicate payments, threshold / round-dollar) plus an ML ensemble (Isolation
@@ -437,9 +442,11 @@ over HTTP for tools.
 Two gates, same governance idea (`approve` / `reject` / `edit`):
 
 - **Finding sign-off** in `reporting`: draft → confirm or reject (Auditor / Fraud Analyst).
-- **Investigation HITL** in LangGraph: `interrupt()` plus `interrupt_before=["hitl"]`. Today the
-  checkpointer is **`InMemorySaver`**. A process restart **drops** a run waiting for review.
-  `AsyncPostgresSaver` is the intended fix, not implemented yet.
+- **Investigation HITL** in LangGraph: `interrupt()` plus `interrupt_before=["hitl"]`. The
+  checkpointer is **durable Postgres** (`AsyncPostgresSaver`, `agent_checkpoints` schema,
+  `services/agent-orchestrator/src/agent_orchestrator/infrastructure/checkpointer.py`,
+  migration `d3a70004de04`): a run paused for review survives a process restart. In-memory
+  (`InMemorySaver`) is only a loud fallback if Postgres is unreachable at startup.
 
 The UI’s live HITL path is Copilot `.../copilot/messages/{id}/resolve`, not a separate
 standalone agent-runs BFF (those unused proxy routes were removed).
@@ -548,7 +555,9 @@ sequenceDiagram
   `reporting`, `audit_trail`, `investigations`, plus `shared/` (settings, auth, logging,
   telemetry, Neo4j driver, ORM base, roles). HTTP routes: [Section 11](#11-api-documentation).
 - **Frontend.** Next.js 15, TanStack Query, Tailwind. BFF under `apps/web/src/app/api/bff/`
-  proxies to both backends. No frontend test suite yet — lint and `tsc` only.
+  proxies to both backends. Frontend tests: Vitest, 16 tests (`tests/nav.test.ts` — 6 nav
+  tests — plus `tests/engineering.test.ts` — 10 helper tests for pipeline runs, data-quality
+  summaries, eval runs, prompt versions and the model registry); no component tests yet.
 - **Agent service.** Routes are still declared in `main.py` (not split per-context the way
   `apps/api` is). Copilot messages are RLS-scoped to `user_id` so teammates do not see each
   other's chats.
@@ -621,13 +630,13 @@ There is no CD job. Production deploy is [Future Enhancements](#19-future-enhanc
 |---|---|
 | LLM default | Checked-in LiteLLM routes `primary-model` to **OpenAI GPT-4o**, not `claude-primary` |
 | `sql` specialist | Graph node + tool registry entry; **no live SQL-template API** |
-| Hybrid search | Two independent endpoints; **not fused** |
-| Agent checkpoints | **In-memory**; restart loses HITL-waiting runs |
+| Hybrid search | Fused by reciprocal rank fusion (`GET /search/hybrid`, k=60) and the default in the UI, the BFF, and the agent's retrieval tool; single legs still callable separately |
+| Agent checkpoints | **Durable Postgres** (`AsyncPostgresSaver`, `agent_checkpoints` schema); falls back to in-memory with a loud warning only if Postgres is unreachable at startup |
 | Neo4j tenancy | Application-enforced, not RLS |
 | Production | Compose on a single host; **no** cloud IaC or image push |
 | Secrets / rate limits | Env vars only; no Key Vault; no limiter |
-| Frontend tests | None |
-| Embedding jobs | Synchronous on the request that triggers them |
+| Frontend tests | Vitest unit tests only (nav + engineering helpers: pipeline runs, data-quality summaries, eval runs, prompt versions, model registry); no component tests yet |
+| Embedding jobs | Sync by default from the UI — the Evidence panel's "Generate embeddings" button calls the sync endpoint (`POST .../embeddings` → 201); async jobs (`POST .../embeddings/jobs` → 202 + poll, per-document history) are available and are what the seed script uses |
 
 Further design notes: RAG [§8](#8-retrieval-augmented-generation-rag), fraud [§9](#9-fraud-detection--the-ml-risk-ensemble),
 schema [§12](#12-database-design), ADRs [§17](#17-architecture-decisions).
@@ -961,9 +970,10 @@ Two distinct agent surfaces exist, deliberately separated by responsibility:
 
 Conversational history for the Copilot is persisted per-user, per-engagement in `agent.messages`
 (Row-Level Security scoped to `user_id`, so a teammate's conversation is never visible to another
-user). The LangGraph runtime's own state is checkpointed per run — see the honest caveat on
-checkpoint durability in [Section 19](#19-future-enhancements): the checkpointer is in-memory
-today, not the durable `AsyncPostgresSaver` the dependency is already pinned for.
+user). The LangGraph runtime's own state is checkpointed per run in durable Postgres —
+`AsyncPostgresSaver` in the `agent_checkpoints` schema (see [Section 3](#3-system-architecture));
+in-memory is only a loud fallback if Postgres is unreachable at startup, so a run paused for
+human review survives a process restart.
 
 ### Planning & Reasoning
 
@@ -1024,9 +1034,12 @@ clauses mid-thought, which is exactly what evidence citations cannot afford to d
 
 **Alternatives considered:** naive fixed-token chunking (rejected — worse citation quality),
 sentence-window chunking (rejected — more complex than needed for structured audit documents at
-current scale). **Cost/latency:** embedding runs synchronously with the request today (see
-[Section 19](#19-future-enhancements) for the deferred async-batch design). **Trade-off:** no OCR
-support yet — image-only PDFs are not text-extractable.
+current scale). **Cost/latency:** embedding is synchronous by default from the UI — the Evidence
+panel's "Generate embeddings" button calls `POST .../documents/{id}/embeddings` (201) and holds
+the request open (the first call in a fresh process loads the BGE-M3 model, which can take
+minutes); an async job is available per document (`POST .../embeddings/jobs` → 202, pollable,
+with per-document history) and is what the seed script uses. **Trade-off:** no OCR support yet — image-only PDFs are not
+text-extractable.
 
 ---
 
@@ -1073,10 +1086,10 @@ ORDER BY rank DESC
 LIMIT :limit
 ```
 
-**On hybrid search:** the keyword and semantic legs are currently **two independent, unfused
-endpoints** (`GET /search` and `GET /search/semantic`) — there is no reciprocal-rank-fusion or
-weighted combination of the two scores yet. This is a stated, deliberate gap, not an oversight;
-see [Future Enhancements](#19-future-enhancements).
+**On hybrid search:** the keyword and semantic legs are fused by reciprocal rank fusion
+(`GET /search/hybrid`, k=60 by default) into the one search the UI, the BFF, and the agent's
+retrieval tool all use by default. The legs remain independently callable (`GET /search` and
+`GET /search/semantic`) when a caller wants one leg only.
 
 **Why `pgvector` over a dedicated vector database** (Pinecone, Weaviate, Qdrant, FAISS): at this
 engagement's data scale, operating one fewer stateful service outweighs the more advanced
@@ -1095,8 +1108,9 @@ generated `tsvector` column for keyword search) → a separate, explicit embeddi
 Embedding is **not** automatic on upload — it is its own idempotent operation, callable by a user
 action, the Copilot, or the investigation agent.
 
-**Online / query pipeline:** a query hits either the keyword endpoint or the semantic endpoint
-(not both, today); results are chunks with a relevance/similarity score, `document_id`, and
+**Online / query pipeline:** a query hits the fused hybrid endpoint by default (keyword +
+semantic legs combined with reciprocal rank fusion); either leg is callable alone when a
+caller wants it. Results are chunks with a relevance/similarity score, `document_id`, and
 character offsets, which the caller (UI, Copilot, or agent) uses to build citations back to
 source text.
 
@@ -1104,8 +1118,8 @@ source text.
 handles exact terminology; semantic handles paraphrase); citations are exact-offset back to source
 documents, not paraphrased summaries.
 
-**Limitations:** no OCR (scanned/image-only PDFs aren't searchable), no re-ranking step, no fused
-hybrid scoring, embedding runs synchronously rather than as a background job.
+**Limitations:** no OCR (scanned/image-only PDFs aren't searchable), no re-ranking step, no
+fused-score weighting beyond RRF.
 
 **Future improvements:** see [Section 19](#19-future-enhancements).
 
@@ -1250,6 +1264,9 @@ re-checked against the database on every request (see [Section 13](#13-security)
 | `POST` | `/v1/engagements/{engagement_id}/documents` | Upload a document (201) |
 | `GET` | `/v1/engagements/{engagement_id}/documents` | List documents |
 | `GET` | `/v1/engagements/{engagement_id}/documents/{document_id}/chunks` | List a document's chunks with offsets |
+| `GET` | `/v1/engagements/{engagement_id}/pipeline-runs` | List saved ingestion pipeline runs (newest first) |
+| `GET` | `/v1/engagements/{engagement_id}/pipeline-runs/{run_id}` | One pipeline run (stage, row counts, error) |
+| `GET` | `/v1/engagements/{engagement_id}/documents/{document_id}/lineage` | A document's provenance: upload → parse → chunk → embed steps |
 
 ### `apps/api` — Retrieval
 
@@ -1257,7 +1274,11 @@ re-checked against the database on every request (see [Section 13](#13-security)
 |---|---|---|
 | `GET` | `/v1/engagements/{engagement_id}/search` | Keyword (full-text) search |
 | `GET` | `/v1/engagements/{engagement_id}/search/semantic` | Vector similarity search |
-| `POST` | `/v1/engagements/{engagement_id}/documents/{document_id}/embeddings` | Generate embeddings for a document (201, idempotent) |
+| `GET` | `/v1/engagements/{engagement_id}/search/hybrid` | Fused hybrid search (reciprocal rank fusion, k=60 by default) |
+| `POST` | `/v1/engagements/{engagement_id}/documents/{document_id}/embeddings` | Generate embeddings for a document (201, idempotent) — synchronous; this is what the Evidence panel's "Generate embeddings" button calls |
+| `POST` | `/v1/engagements/{engagement_id}/documents/{document_id}/embeddings/jobs` | Start an async embedding job for a document (202, pollable) |
+| `GET` | `/v1/engagements/{engagement_id}/documents/{document_id}/embedding-jobs` | List a document's embedding-job history (newest first) |
+| `GET` | `/v1/engagements/{engagement_id}/documents/{document_id}/embedding-jobs/{job_id}` | One embedding job (status, embedded count, error) |
 
 ### `apps/api` — Risk
 
@@ -1272,6 +1293,8 @@ re-checked against the database on every request (see [Section 13](#13-security)
 | `POST` | `/v1/engagements/{engagement_id}/risk/score` | Run the ML ensemble (201, idempotent) |
 | `GET` | `/v1/engagements/{engagement_id}/risk-scores` | List risk scores |
 | `GET` | `/v1/engagements/{engagement_id}/risk/model-validation` | Cross-validated model metrics — ROC-AUC, precision/recall@p90, cluster stability, per-signal ablation (see [Section 9](#9-fraud-detection--the-ml-risk-ensemble)) |
+| `GET` | `/v1/engagements/{engagement_id}/data-quality-reports` | List persisted data-quality reports (one per transaction import, newest first) |
+| `GET` | `/v1/engagements/{engagement_id}/data-quality-reports/{report_id}` | One data-quality report, including per-record issues |
 
 ### `apps/api` — Knowledge Graph
 
@@ -1328,6 +1351,15 @@ way `apps/api` is).
 | `GET` | `/v1/engagements/{engagement_id}/copilot/messages` | List the caller's own conversation (RLS-scoped to `user_id`) |
 | `POST` | `/v1/engagements/{engagement_id}/copilot/messages/{message_id}/resolve` | Resolve a Copilot-initiated human-review checkpoint (role-gated) |
 | `GET` | `/v1/engagements/{engagement_id}/evaluation/metrics` | Aggregate run/HITL statistics — see [Section 16](#16-testing) note on what this is and isn't |
+| `POST` | `/v1/prompts` | Create a new draft prompt version for a role (201; Auditor/ComplianceManager JWT roles only — prompt versions are global-by-role, not engagement-scoped) |
+| `GET` | `/v1/prompts` | List stored prompt versions, newest first (optional `?role=<role>`) |
+| `GET` | `/v1/prompts/{version_id}` | One stored prompt version |
+| `POST` | `/v1/prompts/{version_id}/promote` | Make a version the role's active one (archives the previous active version) |
+| `POST` | `/v1/prompts/{version_id}/rollback` | Make an older version active again (archives the current active one) |
+| `POST` | `/v1/engagements/{engagement_id}/evals/run` | Run deterministic citation-hygiene evals over supplied cases and persist the run (201) |
+| `GET` | `/v1/engagements/{engagement_id}/evals/runs` | List the engagement's persisted eval runs (newest first) |
+| `GET` | `/v1/engagements/{engagement_id}/evals/runs/{run_id}` | One persisted eval run |
+| `POST` | `/v1/guardrails/test` | Scan one text with the same deterministic injection/PII scanners the graph guardrails use — no model call, no persistence |
 
 ### Backend-for-Frontend (`apps/web/src/app/api/bff/`)
 
@@ -1341,18 +1373,44 @@ UI's actual human-in-the-loop resolution path goes through the Copilot's own
 /api/bff/engagements
 /api/bff/engagements/[engagementId]
 /api/bff/engagements/[engagementId]/documents
+/api/bff/engagements/[engagementId]/documents/[documentId]/embeddings
+/api/bff/engagements/[engagementId]/documents/[documentId]/embedding-jobs
+/api/bff/engagements/[engagementId]/documents/[documentId]/embedding-jobs/[jobId]
+/api/bff/engagements/[engagementId]/documents/[documentId]/lineage
+/api/bff/engagements/[engagementId]/pipeline-runs
+/api/bff/engagements/[engagementId]/pipeline-runs/[runId]
+/api/bff/engagements/[engagementId]/search
+/api/bff/engagements/[engagementId]/search/hybrid
 /api/bff/engagements/[engagementId]/findings
 /api/bff/engagements/[engagementId]/reports
 /api/bff/engagements/[engagementId]/reports/[reportId]/pdf
 /api/bff/engagements/[engagementId]/transactions
 /api/bff/engagements/[engagementId]/anomalies
+/api/bff/engagements/[engagementId]/anomalies/[anomalyId]/disposition
 /api/bff/engagements/[engagementId]/risk-scores
+/api/bff/engagements/[engagementId]/risk/scan
+/api/bff/engagements/[engagementId]/risk/score
+/api/bff/engagements/[engagementId]/risk/model-validation
+/api/bff/engagements/[engagementId]/data-quality-reports
+/api/bff/engagements/[engagementId]/data-quality-reports/[reportId]
+/api/bff/engagements/[engagementId]/knowledge-graph/resolve
+/api/bff/engagements/[engagementId]/knowledge-graph/vendors
+/api/bff/engagements/[engagementId]/knowledge-graph/vendors/[vendorId]
 /api/bff/engagements/[engagementId]/investigations
 /api/bff/engagements/[engagementId]/evaluation
+/api/bff/engagements/[engagementId]/evals/run
+/api/bff/engagements/[engagementId]/evals/runs
+/api/bff/engagements/[engagementId]/evals/runs/[runId]
+/api/bff/engagements/[engagementId]/prompts
+/api/bff/engagements/[engagementId]/prompts/[promptId]
+/api/bff/engagements/[engagementId]/prompts/[promptId]/promote
+/api/bff/engagements/[engagementId]/prompts/[promptId]/rollback
+/api/bff/engagements/[engagementId]/guardrails/test
 /api/bff/engagements/[engagementId]/members
 /api/bff/engagements/[engagementId]/copilot/messages
 /api/bff/engagements/[engagementId]/copilot/messages/[messageId]/resolve
 /api/bff/session
+/api/bff/system/health
 ```
 
 ### Conventions
@@ -1395,12 +1453,37 @@ USING (user_id = current_setting('app.current_user_id', true)::uuid);
 |---|---|---|
 | `documents` | `id` (PK), `engagement_id` (FK, indexed), `sha256_hash`, `storage_uri`, `status`, `duplicate_of` (self-FK) | `status` tracks received → parsed → chunked; dedup via `sha256_hash` |
 | `chunks` | `id` (PK), `document_id` (FK, indexed), `engagement_id` (denormalized FK, indexed), `chunk_index`, `text`, `char_start`, `char_end`, `search_vector` (generated `tsvector`, GIN-indexed) | `engagement_id` is denormalized onto the chunk row specifically so RLS is a single-hop check, not a join through `documents` |
+| `pipeline_runs` | `id` (PK), `engagement_id` (FK, indexed), `document_id` (FK, nullable, indexed), `status`, `stage`, `rows_in`, `rows_deduped`, `chunks_created`, `error`, `started_at`, `finished_at` | One saved row per ingestion run (migration `d3a70001de01`); `stage` tracks received → parsed → chunked |
 
 ### `retrieval` schema
 
 | Table | Key columns | Notes |
 |---|---|---|
 | `chunk_embeddings` | `(chunk_id, model_id)` composite PK, `engagement_id` (denormalized), `embedding vector(1024)` | Composite key means a model upgrade adds rows rather than overwriting; upsert is `ON CONFLICT (chunk_id, model_id) DO NOTHING` |
+| `embedding_jobs` | `id` (PK), `engagement_id` (FK, indexed), `document_id` (FK), `status` (`pending`/…), `embedded_count`, `error`, `created_at`, `finished_at` | One row per async embedding job (migration `d3a70002de02`); RLS-scoped to the engagement |
+
+### `risk` schema
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `data_quality_reports` | `id` (PK), `engagement_id` (FK, indexed), `batch_id`, `total_records`, `error_count`, `warning_count`, `is_valid`, `issues` (JSONB), `created_by`, `created_at` | One persisted report per transaction import (migration `d3a70001de01`); `issues` holds the per-record problems |
+
+### `agent` schema (agent-orchestrator)
+
+| Table | Key columns | Notes |
+|---|---|---|
+| `prompt_versions` | `id` (PK), `role`, `version`, `content`, `model_alias` (default `primary-model`), `status` (`draft`/`active`/archived), `created_by`, `created_at`, `promoted_at` | Versioned system prompts per agent role (migration `d3a70003de03`); at most one `active` version per role (partial unique index) |
+| `eval_runs` | `id` (PK), `engagement_id` (FK, indexed), `status`, `case_count`, `pass_count`, `aggregate` (JSONB), `created_by`, `created_at` | Persisted deterministic eval runs (migration `d3a70003de03`) |
+
+### `agent_checkpoints` schema (agent-orchestrator)
+
+Created by migration `d3a70004de04` as the home for the durable LangGraph checkpointer. The
+checkpointer's tables (`checkpoints`, `checkpoint_blobs`, `checkpoint_writes`,
+`checkpoint_migrations`) are created and owned by `AsyncPostgresSaver.setup()` itself, not by
+the migration. No RLS on this schema: the checkpointer writes through its own `psycopg`
+connection, outside SQLAlchemy and outside the `app.current_user_id` session variable, so
+isolation is by unguessable `thread_id` (the run UUID) plus the membership re-check on every
+start/resume route. The same migration drops the old, never-written `agent.checkpoints` table.
 
 ### `reporting` schema
 
@@ -1516,8 +1599,8 @@ in CI, a formal security review — see [Future Enhancements](#19-future-enhance
 - **Caching:** JWKS signing keys are cached for 60 minutes; the embedding model is loaded once per
   process and reused (not reloaded per request).
 - **What's not yet optimized:** no response streaming, no request-level caching layer (no Redis),
-  no batch/background job queue for embedding — it currently runs synchronously with the request
-  that triggers it. See [Future Enhancements](#19-future-enhancements).
+  no batch embedding queue beyond one background job per document (no queue with retries/backoff
+  across documents). See [Future Enhancements](#19-future-enhancements).
 
 ---
 
@@ -1531,6 +1614,38 @@ make seed-sample   # Load the bundled sample dataset through the real API
 make stop          # Stop Docker services (data volumes persist)
 make reset-dev      # Wipe local data volumes and start clean
 ```
+
+### First run — clone to a report in about 15 minutes
+
+Prerequisites: Docker running, Node.js 20+ with npm, Python 3.12. No OpenAI/API key is
+needed for the core flow — embeddings are local BGE-M3 and the rule engine + ML ensemble
+run in-process. An `AGENT_LLM_API_KEY` (shell or gitignored root `.env`) is only needed
+for AI Copilot and investigation-agent LLM calls; without it those return a clear typed
+error and everything else still works.
+
+```bash
+git clone https://github.com/RameshSTA/auditmind-ai.git
+cd auditmind-ai
+make dev          # Postgres + Neo4j + migrations + API + agent-orchestrator, then the
+                  # frontend at http://localhost:3000 (opens automatically)
+```
+
+`make dev` also seeds the demo engagement and personas. Sign in at
+http://localhost:3000/login as `dev-auditor@example.dev` with the demo password printed
+by the seed step (`AuditMind!Demo2026` — a published demo credential, not a secret).
+Then load the real sample dataset — 18 documents and 169 transactions with planted
+fraud scenarios — through the API (requires the frontend running, for dev-auth JWKS):
+
+```bash
+make seed-sample   # uploads + embeds documents, imports transactions, scans, confirms
+                   # one finding from the planted duplicate payment, generates a report
+```
+
+Then, in the workspace: Evidence → hybrid-search the invoices; Risk → run the anomaly
+scan (it flags the planted Meridian duplicate payment, INV-10456/INV-10461); Findings →
+confirm or reject each finding yourself; Reports → download the PDF. Nothing reaches a
+report until you confirm it. The first embedding call downloads the BGE-M3 model
+weights, so allow several minutes on a cold start; later calls are fast.
 
 ### Docker Compose (what `make dev` actually orchestrates)
 
@@ -1570,11 +1685,11 @@ Neo4j (`AUDITMIND_NEO4J_*`), the LiteLLM config path and default model
 
 | Suite | Test functions | Status (verified by actually running the suite) |
 |---|---|---|
-| `apps/api` unit tests | 144 | ✅ passing (`make test-unit`) |
+| `apps/api` unit tests | 221 | ✅ passing (`make test-unit`) — includes the end-to-end smoke test (`test_smoke_main_flow.py`: upload → scan → finding → report on the real sample dataset) |
 | `apps/api` integration tests | — | Require a live Postgres + Neo4j (via `docker compose`); skipped automatically without one |
-| `services/agent-orchestrator` unit tests | 97 | ✅ passing (`make agent-test-unit`) |
-| `services/agent-orchestrator` integration tests | — | Require a live Postgres (and `apps/api`'s identity migration applied first, for FK constraints) |
-| `apps/web` | 0 | **No automated test suite exists.** `npm run typecheck` and `npm run lint` are the only checks; both currently pass clean. |
+| `services/agent-orchestrator` unit tests | 182 | ✅ passing (`make agent-test-unit`) — includes the checkpointer wiring tests |
+| `services/agent-orchestrator` integration tests | — | Require a live Postgres (and `apps/api`'s identity migration applied first, for FK constraints); the checkpointer restart-proof test additionally needs `AGENT_TEST_CHECKPOINTER_DSN` |
+| `apps/web` | 16 | ✅ passing (Vitest: 6 nav tests + 10 engineering-helper tests) + `tsc --noEmit`, `next lint`, `next build` all clean |
 
 ```bash
 # apps/api
@@ -1595,11 +1710,11 @@ LLM-as-judge check in the system is the `evaluation` *graph node* described in
 [Section 5](#5-ai-architecture), which scores a single run's groundedness, not an aggregate
 metric across runs.
 
-**Honest gap:** there is no frontend test suite (unit, integration, or end-to-end) and no
-coverage-percentage reporting configured for either Python service. `import-linter` (layering
-enforcement) and `mypy --strict` (type safety) substitute for some of what a broader test suite
-would otherwise need to catch, but they are not a replacement for behavioral test coverage on the
-frontend.
+**Honest gap:** frontend coverage is Vitest unit tests only (no component or end-to-end
+tests), and no coverage-percentage reporting is configured for either Python service.
+`import-linter` (layering enforcement) and `mypy --strict` (type safety) substitute for some
+of what a broader test suite would otherwise need to catch, but they are not a replacement
+for behavioral test coverage on the frontend.
 
 ---
 
@@ -1651,10 +1766,10 @@ frontend.
   cross-service reads are raw parameterized SQL against a schema both are allowed to see — a
   deliberate constraint to keep the services independently deployable.
 - **Human-in-the-loop that actually pauses.** A resumable interrupt needs the graph's state to
-  survive between the pause and the human's decision. **Solution today:** an in-memory
-  checkpointer that works correctly within a single process lifetime — with the known,
-  acknowledged limitation that a process restart loses any run currently awaiting review (see
-  [Future Enhancements](#19-future-enhancements) for the durable-checkpoint fix).
+  survive between the pause and the human's decision. **Solution:** a durable Postgres
+  checkpointer (`AsyncPostgresSaver`, `agent_checkpoints` schema) — a run paused for review
+  survives a process restart. In-memory is only a loud fallback if Postgres is unreachable at
+  startup (see [Section 3](#3-system-architecture)).
 
 ---
 
@@ -1662,36 +1777,43 @@ frontend.
 
 In rough priority order:
 
-1. **Durable agent checkpoints.** The LangGraph checkpointer is in-memory today; a process
-   restart loses any run currently awaiting human review. `AsyncPostgresSaver` is the intended
-   replacement — the highest-priority gap, since it affects data durability for a workflow
-   explicitly designed around a pause-and-resume human gate.
-2. **Fused hybrid search.** Keyword and semantic search are two separate endpoints today; a
-   reciprocal-rank-fusion (or learned) combination of both scores is the natural next step, along
-   with a re-ranking pass.
-3. **Per-engagement combiner reweighting.** The ML ensemble's `0.40/0.30/0.15/0.15` weights are
+> **Recently shipped (no longer future):** durable agent checkpoints (`AsyncPostgresSaver`,
+> `agent_checkpoints` schema); fused hybrid search (`GET /search/hybrid`, reciprocal rank
+> fusion, k=60 — the default in the UI, the BFF, and the agent's retrieval tool); async
+> embedding jobs per document (`POST .../embeddings/jobs` → 202, pollable, with per-document
+> history). What remains of the old embedding item is only the multi-document queue below.
+
+1. **Per-engagement combiner reweighting.** The ML ensemble's `0.40/0.30/0.15/0.15` weights are
    fixed constants; a real reweighting UI/API needs a place to persist an engagement's chosen
    weights and is deferred until that storage exists.
-4. **Investigator-confirmed fraud labels.** `risk.anomalies.status`'s disposition field is the
+2. **Investigator-confirmed fraud labels.** `risk.anomalies.status`'s disposition field is the
    right long-run source of true labels for retraining/re-validating the ML ensemble against real
    outcomes instead of the rule engine's own proxy labels — deferred until enough reviewed volume
    accumulates.
-5. **Async embedding pipeline.** Embedding generation currently runs synchronously with the
-   triggering request; a background job queue would remove that latency from the request path,
-   particularly for large documents.
-6. **Rate limiting and dependency scanning.** Neither exists today; both are prerequisites before
+3. **Multi-document embedding queue.** Embedding jobs exist per document (one background job per
+   document, no queue); a queue across documents with retries/backoff is still deferred.
+4. **Rate limiting and dependency scanning.** Neither exists today; both are prerequisites before
    any external-facing deployment.
-7. **Secrets manager integration** (Azure Key Vault or equivalent), replacing plain environment
+5. **Secrets manager integration** (Azure Key Vault or equivalent), replacing plain environment
    variables for credentials.
-8. **Cloud deployment target.** No Terraform/Bicep/Kubernetes manifests exist yet; committing to
+6. **Cloud deployment target.** No Terraform/Bicep/Kubernetes manifests exist yet; committing to
    one (most likely Azure Container Apps, given the Entra ID integration already in place) is
    deferred until the architecture has proven itself further in this local-first form.
-9. **Frontend test coverage.** No automated test suite exists for `apps/web` today — lint and
-   type-checking are the only current gates.
-10. **A live `sql` evidence specialist.** The graph node and its prompt already exist
-    ("select a parameterized query template and bind its parameters, never author raw SQL") but no
-    backing endpoint executes such a template yet.
-11. **Multi-agent / GraphRAG exploration** for cross-document reasoning that goes beyond
+7. **Frontend test coverage.** Vitest unit tests exist (`tests/`, 6 nav + 10 engineering-helper
+   tests); component (Testing Library) tests do not yet.
+8. **A live `sql` evidence specialist.** The graph node and its prompt already exist
+   ("select a parameterized query template and bind its parameters, never author raw SQL") but no
+   backing endpoint executes such a template yet.
+9. **Usage-ledger persistence.** The LLM usage/cost-latency ledger (`llm_usage.py`) is an
+   in-memory aggregate with no table, no endpoint, and no budget alerts; it is not yet wired
+   into the production Copilot path.
+10. **Prompt/eval write UI.** The prompt-version (create/promote/rollback) and eval-run
+    endpoints exist, and BFF routes proxy them, but the web pages are read-only for those —
+    there is no UI to create a prompt version, promote/roll one back, or start an eval run.
+11. **Neo4j tenancy.** Vendor-graph isolation is application-enforced, not RLS (Neo4j has no
+    RLS); cross-engagement leakage is a code concern, tested in integration tests.
+12. **OCR.** Image-only / scanned PDFs are not text-extractable and are not searchable.
+13. **Multi-agent / GraphRAG exploration** for cross-document reasoning that goes beyond
     single-hop vendor entity resolution.
 
 ---

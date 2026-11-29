@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Loads sample-data/ into a running engagement through the real apps/api endpoints.
 
-Uploads every document under sample-data/documents/, generates embeddings for each, imports the
-transactions in sample-data/transactions.json, then runs vendor resolution, the anomaly scan, risk
-scoring, and report generation - the same sequence a user would trigger by hand through the UI or
-AI Copilot. Nothing here writes to Postgres directly; every row that ends up in the database went
-through the same validation and chunking/embedding pipeline a real upload would.
+Uploads every document under sample-data/documents/, embeds each one via the async
+embedding-job endpoint (202 + poll), imports the transactions in
+sample-data/transactions.json, then runs vendor resolution, the anomaly scan, risk
+scoring, confirms one finding from the scan's planted duplicate payment (with its
+invoice chunk cited as evidence), and generates a report from that confirmed finding
+— the same sequence a user would trigger by hand through the UI or AI Copilot. Nothing
+here writes to Postgres directly; every row that ends up in the database went through
+the same validation and chunking/embedding pipeline a real upload would.
 
 Prerequisites:
   - The stack must be up: `docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml
@@ -112,10 +115,17 @@ def check_prerequisites(client: httpx.Client) -> None:
         )
 
 
-def upload_documents(client: httpx.Client, headers: dict[str, str]) -> None:
+def upload_documents(client: httpx.Client, headers: dict[str, str]) -> dict[str, str]:
+    """Uploads every sample document and embeds it via the *async* embedding-job endpoint
+    (202 + poll), not the synchronous one: the first embedding call in a freshly started
+    API container downloads and loads the BGE-M3 model weights (no persistent model cache
+    volume), which alone can take several minutes on a cold start, and the sync call
+    would hold one request open for all of it. Returns {filename: document_id} for the
+    documents this run uploaded (duplicates map to their original id too)."""
     documents_dir = SAMPLE_DATA_DIR / "documents"
     mime_types = {".txt": "text/plain", ".pdf": "application/pdf"}
     uploaded = 0
+    document_ids: dict[str, str] = {}
     for path in sorted(documents_dir.iterdir()):
         mime_type = mime_types.get(path.suffix)
         if mime_type is None:
@@ -129,22 +139,49 @@ def upload_documents(client: httpx.Client, headers: dict[str, str]) -> None:
             )
         response.raise_for_status()
         document = response.json()
+        document_ids[path.name] = document["id"]
         if document.get("duplicate_of"):
             print(f"  {path.name}: already present (duplicate of {document['duplicate_of']})")
             continue
-        embed_response = client.post(
-            f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/documents/{document['id']}/embeddings",
+        job_response = client.post(
+            f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/documents/{document['id']}/embeddings/jobs",
             headers=headers,
-            # The first embedding call in a freshly started API container downloads and loads
-            # the BGE-M3 model weights (no persistent model cache volume), which alone can take
-            # several minutes on a cold start; subsequent calls in the same process are fast.
-            timeout=600,
+            timeout=30,
         )
-        embed_response.raise_for_status()
-        embedded = embed_response.json()
-        print(f"  {path.name}: uploaded, {embedded['embedded_count']} chunks embedded")
+        job_response.raise_for_status()
+        job_id = job_response.json()["job_id"]
+        embedded = _poll_embedding_job(client, headers, document["id"], job_id)
+        print(f"  {path.name}: uploaded, {embedded} chunks embedded")
         uploaded += 1
     print(f"Documents: {uploaded} newly uploaded and embedded.")
+    return document_ids
+
+
+def _poll_embedding_job(
+    client: httpx.Client, headers: dict[str, str], document_id: str, job_id: str
+) -> int:
+    """Polls one embedding job to a terminal state. The first job in a fresh container
+    can take several minutes while BGE-M3 loads; later jobs are fast."""
+    deadline = time.time() + 600
+    while True:
+        response = client.get(
+            f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/documents/{document_id}/embedding-jobs/{job_id}",
+            headers=headers,
+            timeout=30,
+        )
+        response.raise_for_status()
+        job = response.json()
+        if job["status"] == "succeeded":
+            return int(job["embedded_count"])
+        if job["status"] == "failed":
+            raise RuntimeError(
+                f"Embedding job {job_id} for document {document_id} failed: {job['error']}"
+            )
+        if time.time() > deadline:
+            raise RuntimeError(
+                f"Embedding job {job_id} for document {document_id} did not finish in 10 minutes"
+            )
+        time.sleep(5)
 
 
 def import_transactions(client: httpx.Client, headers: dict[str, str]) -> None:
@@ -160,16 +197,100 @@ def import_transactions(client: httpx.Client, headers: dict[str, str]) -> None:
 
 
 def run_analysis_pipeline(client: httpx.Client, headers: dict[str, str]) -> None:
+    # Report generation is deliberately NOT one of these steps: a report only compiles
+    # *confirmed* findings, and nothing is confirmed yet at this point. The report is
+    # generated at the end of main(), after confirm_sample_finding() below.
     steps = [
         ("Vendor resolution", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/knowledge-graph/resolve"),
         ("Anomaly scan", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/risk/scan"),
         ("Risk scoring", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/risk/score"),
-        ("Report generation", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/reports"),
     ]
     for label, method, path in steps:
         response = client.request(method, f"{API_BASE_URL}{path}", headers=headers, timeout=60)
         response.raise_for_status()
         print(f"  {label}: {response.status_code} {response.json()}")
+
+
+def confirm_sample_finding(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Turns the scan's planted Meridian duplicate payment into one confirmed finding —
+    the human sign-off the whole product is built around — so the seeded demo's report
+    actually contains something a real person can hand to a client. (Previously the seed
+    generated its report before anything was confirmed, so the demo report was always
+    empty.) The finding cites its evidence: the invoice chunk found by hybrid search."""
+    anomalies = client.get(
+        f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/anomalies",
+        headers=headers,
+        timeout=30,
+    )
+    anomalies.raise_for_status()
+    duplicate = next(
+        (a for a in anomalies.json() if a["anomaly_type"] == "duplicate_payment"),
+        None,
+    )
+    if duplicate is None:
+        print("  No duplicate-payment anomaly found — skipping the sample finding.")
+        return
+    details = duplicate.get("details") or {}
+    finding = client.post(
+        f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/findings",
+        headers=headers,
+        json={
+            "title": "Duplicate payment — Meridian Logistics INV-10461",
+            "description": (
+                f"INV-10461 (${details.get('amount')}) repeats INV-10456 for the same "
+                f"shipment and amount {details.get('days_apart')} days earlier. "
+                "Confirm the duplicate before recovery."
+            ),
+            "severity": duplicate["severity"],
+        },
+        timeout=30,
+    )
+    finding.raise_for_status()
+    finding_id = finding.json()["id"]
+    # The evidence chunk comes from hybrid search (the chunks list endpoint exposes no
+    # chunk ids); if search finds nothing, the finding is still confirmed without a
+    # citation rather than failing the whole seed.
+    search = client.get(
+        f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/search/hybrid",
+        headers=headers,
+        params={"q": "Meridian Logistics INV-10456", "limit": 5},
+        timeout=120,
+    )
+    search.raise_for_status()
+    results = search.json()
+    if results:
+        chunk = results[0]
+        evidence = client.post(
+            f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/findings/{finding_id}/evidence",
+            headers=headers,
+            json={"chunk_id": chunk["chunk_id"], "citation_text": chunk["text"][:280]},
+            timeout=30,
+        )
+        evidence.raise_for_status()
+        print(f"  Finding {finding_id}: evidence cited from chunk {chunk['chunk_id'][:8]}…")
+    else:
+        print("  Hybrid search returned no chunk — finding confirmed without a citation.")
+    confirmed = client.post(
+        f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/findings/{finding_id}/confirm",
+        headers=headers,
+        timeout=30,
+    )
+    confirmed.raise_for_status()
+    print(f"  Finding {finding_id}: confirmed (status {confirmed.json()['status']}).")
+
+
+def generate_report(client: httpx.Client, headers: dict[str, str]) -> None:
+    response = client.post(
+        f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/reports",
+        headers=headers,
+        timeout=60,
+    )
+    response.raise_for_status()
+    report = response.json()
+    print(
+        f"  Report generation: v{report['version']} with "
+        f"{len(report['finding_ids'])} confirmed finding(s)."
+    )
 
 
 def main() -> None:
@@ -183,12 +304,16 @@ def main() -> None:
         print("Importing sample transactions...")
         import_transactions(client, headers)
 
-        print("Running the analysis pipeline (vendor resolution, scan, scoring, report)...")
+        print("Running the analysis pipeline (vendor resolution, scan, scoring)...")
         # A short pause lets the transaction import's own request settle before the scan reads
         # the full transaction set back out - the endpoints are synchronous, this just avoids
         # racing a fast local Postgres commit against the very next request.
         time.sleep(1)
         run_analysis_pipeline(client, headers)
+
+        print("Confirming one sample finding from the scan, then generating the report...")
+        confirm_sample_finding(client, headers)
+        generate_report(client, headers)
 
     print("Done. Sample data is seeded on engagement", ENGAGEMENT_ID)
 

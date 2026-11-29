@@ -27,7 +27,13 @@ from agent_orchestrator.application.graph import GraphState, build_graph
 from agent_orchestrator.application.nodes import AgentNodes
 from agent_orchestrator.domain.agents import HitlDecision, RunStatus
 from agent_orchestrator.domain.entities import AgentRun, HitlInterrupt
-from agent_orchestrator.domain.ports import HitlRepository, LlmClient, RagApiClient, RunRepository
+from agent_orchestrator.domain.ports import (
+    HitlRepository,
+    LlmClient,
+    PromptResolver,
+    RagApiClient,
+    RunRepository,
+)
 from agent_orchestrator.shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -46,11 +52,16 @@ class OrchestrationService:
         checkpointer: BaseCheckpointSaver[Any],
         default_model: str,
         max_replans: int,
+        prompt_resolver: PromptResolver | None = None,
     ) -> None:
         self._llm_client = llm_client
         self._run_repository = run_repository
         self._hitl_repository = hitl_repository
-        self._nodes = AgentNodes(llm_client, api_client, default_model=default_model)
+        # Optional: when set, graph nodes resolve their system prompts from the versioned
+        # prompt store; with None they use the hardcoded fallbacks, exactly as before.
+        self._nodes = AgentNodes(
+            llm_client, api_client, default_model=default_model, prompt_resolver=prompt_resolver
+        )
         self._graph = build_graph(self._nodes, checkpointer=checkpointer, max_replans=max_replans)
 
     async def _classify_terminal_status(self, config: RunnableConfig) -> RunStatus:

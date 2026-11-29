@@ -106,6 +106,15 @@ def create_app() -> FastAPI:
         structlog.contextvars.bind_contextvars(trace_id=trace_id, path=request.url.path)
         response = await call_next(request)
         response.headers["x-trace-id"] = trace_id
+        # Security headers (optimisation, 29 Nov 2026): static, response-only values.
+        # No API behaviour, auth, or caching changes — these headers only tell
+        # browsers how to treat the response. CSP is deliberately not set here:
+        # the API serves JSON, not HTML, and a wrong CSP would break nothing
+        # but also protect nothing; the BFF (Next.js) owns page CSP if added.
+        response.headers["x-content-type-options"] = "nosniff"
+        response.headers["x-frame-options"] = "DENY"
+        response.headers["referrer-policy"] = "no-referrer"
+        response.headers["cross-origin-opener-policy"] = "same-origin"
         return response
 
     @app.get("/healthz", tags=["health"])

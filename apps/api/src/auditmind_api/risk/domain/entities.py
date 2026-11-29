@@ -78,6 +78,30 @@ class Anomaly:
 
 
 @dataclass(frozen=True)
+class DataQualityReportRecord:
+    """One persisted data-quality report for one transaction-import batch.
+
+    Distinct from ``risk.application.data_quality.DataQualityReport`` (the pure, in-memory
+    check outcome): this is the stored audit row. ``batch_id`` is generated per import and
+    identifies the batch; ``id`` is this report row's own primary key. ``issues`` is the
+    JSONB payload — a list of ``{record_index, field, code, severity, message}`` dicts —
+    stored verbatim from the check so a failed import stays auditable after the fact.
+    Append-only by design: no update/delete path exists (see the migration's grants).
+    """
+
+    id: str
+    engagement_id: str
+    batch_id: str
+    total_records: int
+    error_count: int
+    warning_count: int
+    is_valid: bool
+    issues: tuple[dict[str, Any], ...]
+    created_by: str
+    created_at: datetime
+
+
+@dataclass(frozen=True)
 class RiskScore:
     """The weighted-linear risk combiner's output — one row per subject per model version.
     ``subject_type`` is polymorphic (transaction / vendor / control); currently only

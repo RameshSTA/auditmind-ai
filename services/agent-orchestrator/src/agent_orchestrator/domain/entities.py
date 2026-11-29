@@ -2,9 +2,10 @@
 
 These are frozen dataclasses (the same immutable-entity convention ``apps/api``'s contexts use for
 ``Finding`` / ``Anomaly`` / ``Document``) mapping one-to-one onto the ``agent.runs`` and
-``agent.hitl_interrupts`` tables. ``agent.checkpoints`` has no entity here on purpose: its rows are
-LangGraph's own serialized checkpoint blobs, written and read exclusively by the LangGraph Postgres
-checkpointer, never constructed or interpreted by this service's application code.
+``agent.hitl_interrupts`` tables. Durable LangGraph checkpoints have no entity here on purpose:
+they live in the separate ``agent_checkpoints`` schema as the checkpointer's own tables, written
+and read exclusively by ``AsyncPostgresSaver`` (``infrastructure/checkpointer.py``), never
+constructed or interpreted by this service's application code.
 """
 
 from __future__ import annotations
@@ -13,7 +14,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from agent_orchestrator.domain.agents import HitlDecision, MessageRole, MessageType, RunStatus
+from agent_orchestrator.domain.agents import (
+    AgentRole,
+    HitlDecision,
+    MessageRole,
+    MessageType,
+    PromptVersionStatus,
+    RunStatus,
+)
 
 
 @dataclass(frozen=True)
@@ -59,6 +67,52 @@ class HitlInterrupt:
     reason: str | None = None
     created_at: datetime | None = None
     resolved_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class PromptVersion:
+    """One versioned system prompt for one agent role (``agent.prompt_versions``).
+
+    Prompt versions are global-by-role — they carry no ``engagement_id`` (see the migration's
+    tenancy note): a role's active prompt is the same governance-controlled wording for every
+    engagement, and access is gated at the API layer by JWT role (Auditor/ComplianceManager for
+    writes), not by engagement membership. ``id`` is ``"default-<role>"`` only for the in-memory
+    fallback version :meth:`PromptService.get_active` returns when nothing is stored yet — that
+    sentinel is never a database row and cannot be promoted.
+    """
+
+    id: str
+    role: AgentRole
+    version: int
+    content: str
+    model_alias: str
+    status: PromptVersionStatus
+    created_by: str | None = None
+    created_at: datetime | None = None
+    promoted_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class EvalRun:
+    """One persisted retrieval-eval run over supplied answer/passage cases
+    (``agent.eval_runs``).
+
+    ``aggregate`` is the run-level summary JSONB: mean citation coverage, total unknown-citation
+    count, whether the LLM judge ran (``judge_available``), and the per-case results — the same
+    shape ``interface/schemas.py``'s ``EvalRunResponse`` renders. ``status`` is ``"completed"``
+    for every run this service records: cases are evaluated synchronously in the request, so a
+    run is never left half-finished; a failure evaluating raises instead of persisting a partial
+    run.
+    """
+
+    id: str
+    engagement_id: str
+    status: str
+    case_count: int
+    pass_count: int
+    aggregate: dict[str, Any]
+    created_by: str | None = None
+    created_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -138,20 +192,31 @@ class PromptMessage:
 
 @dataclass(frozen=True)
 class RetrievedChunk:
-    """One evidence passage returned by apps/api's semantic search — the unit real RAG grounds an
-    agent's draft in (the ``hybrid_search`` tool, ``application/tool_registry.py``).
+    """One evidence passage returned by apps/api's fused hybrid search — the unit real RAG
+    grounds an agent's draft in (the ``hybrid_search`` tool,
+    ``application/tool_registry.py``).
 
     ``chunk_id``/``document_id`` are real primary keys in apps/api's ``ingestion`` schema — a
     citation built from one of these is checkable against an actual row (``GET
     .../documents/{document_id}/chunks``), not a model-invented reference. This is the entity that
     closes the named RAG gap: nodes previously had no evidence-shaped value to put in a prompt at
     all.
+
+    ``rank`` is the fused RRF score (a float, roughly ``0–0.033`` for the default ``k=60``) —
+    not a 1-based position, and not an integer: the old ``int`` annotation was wrong for every
+    leg (keyword ``ts_rank_cd`` and cosine similarity are floats too). ``keyword_rank`` /
+    ``semantic_rank`` are the chunk's 1-based positions in each fused leg (``None`` when the
+    chunk was absent from that leg); ``fused_score`` repeats ``rank`` for callers that want
+    the name the API itself returns.
     """
 
     chunk_id: str
     document_id: str
     text: str
-    rank: int
+    rank: float
+    keyword_rank: int | None = None
+    semantic_rank: int | None = None
+    fused_score: float | None = None
 
 
 @dataclass(frozen=True)

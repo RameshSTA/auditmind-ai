@@ -8,7 +8,29 @@ from __future__ import annotations
 
 from typing import Protocol
 
-from auditmind_api.ingestion.domain.entities import Chunk, Document, DocumentStatus
+from auditmind_api.ingestion.domain.entities import (
+    Chunk,
+    Document,
+    DocumentStatus,
+    PipelineRun,
+)
+
+
+class PipelineRunRecorder(Protocol):
+    """Persistence for ingestion pipeline runs — the audit record of every upload.
+
+    ``create``/``update`` are separate because a run is created before its document exists
+    (``document_id`` is null at creation) and updated as stages complete; ``update`` takes
+    the whole run so the service can advance status/stage/counts in one call.
+    """
+
+    async def create(self, run: PipelineRun) -> PipelineRun: ...
+
+    async def update(self, run: PipelineRun) -> PipelineRun: ...
+
+    async def get(self, run_id: str) -> PipelineRun | None: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[PipelineRun]: ...
 
 
 class BlobStorage(Protocol):

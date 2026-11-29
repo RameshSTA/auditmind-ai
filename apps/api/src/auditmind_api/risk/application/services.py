@@ -11,8 +11,17 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 
+import structlog
+
 from auditmind_api.risk.application.combiner import combine_signals
-from auditmind_api.risk.application.exceptions import InvalidAnomalyTransitionError
+from auditmind_api.risk.application.data_quality import (
+    DataQualityReport,
+    check_transaction_records,
+)
+from auditmind_api.risk.application.exceptions import (
+    InvalidAnomalyTransitionError,
+    InvalidTransactionRecordsError,
+)
 from auditmind_api.risk.application.features import build_feature_matrix, normalized_vendor_name
 from auditmind_api.risk.application.ml_signals import (
     compute_hdbscan_noise_flags,
@@ -35,12 +44,14 @@ from auditmind_api.risk.domain.entities import (
     AnomalySeverity,
     AnomalyStatus,
     AnomalyType,
+    DataQualityReportRecord,
     RiskScore,
     Transaction,
 )
 from auditmind_api.risk.domain.ports import (
     AnomalyRepository,
     AuditTrailRecorder,
+    DataQualityReportRecorder,
     RiskScoreRepository,
     TransactionRepository,
     VendorCentralitySource,
@@ -56,6 +67,8 @@ _SEVERITY_RANK: dict[AnomalySeverity, int] = {
 
 _CURRENT_SCORE_VERSION = "v1"
 
+logger = structlog.get_logger(__name__)
+
 
 class RiskService:
     def __init__(
@@ -65,12 +78,60 @@ class RiskService:
         audit_recorder: AuditTrailRecorder,
         risk_score_repository: RiskScoreRepository,
         vendor_centrality_source: VendorCentralitySource,
+        data_quality_report_recorder: DataQualityReportRecorder | None = None,
     ) -> None:
+        """``data_quality_report_recorder`` is optional (default ``None``) for backward
+        compatibility: existing callers constructing the service with the original five
+        arguments keep working, and imports proceed with no DQ report persisted. The
+        FastAPI dependency wires the real Postgres recorder, so in production every import
+        batch — valid or invalid — leaves a report row."""
         self._transactions = transaction_repository
         self._anomalies = anomaly_repository
         self._audit = audit_recorder
         self._risk_scores = risk_score_repository
         self._vendor_centrality = vendor_centrality_source
+        self._dq_reports = data_quality_report_recorder
+
+    async def _persist_data_quality_report(
+        self,
+        *,
+        engagement_id: str,
+        batch_id: str,
+        report: DataQualityReport,
+        created_by: str,
+    ) -> None:
+        """Best-effort: persisting the audit report must never change the import's own
+        outcome — a recorder failure must not turn a valid import into an error, nor mask
+        the 422 an invalid batch already earned. If the recorder is absent or its write
+        raises, the report is simply not persisted."""
+        if self._dq_reports is None:
+            return
+        try:
+            await self._dq_reports.record(
+                DataQualityReportRecord(
+                    id=str(uuid.uuid4()),
+                    engagement_id=engagement_id,
+                    batch_id=batch_id,
+                    total_records=report.total_records,
+                    error_count=len(report.errors),
+                    warning_count=len(report.warnings),
+                    is_valid=report.is_valid,
+                    issues=tuple(
+                        {
+                            "record_index": issue.record_index,
+                            "field": issue.field,
+                            "code": issue.code,
+                            "severity": issue.severity,
+                            "message": issue.message,
+                        }
+                        for issue in report.issues
+                    ),
+                    created_by=created_by,
+                    created_at=datetime.now(UTC),
+                )
+            )
+        except Exception:
+            return
 
     async def import_transactions(
         self,
@@ -85,7 +146,33 @@ class RiskService:
         ``source_system``, ``transaction_date`` (``date``), and a JSON-safe ``raw_payload`` —
         parsing and JSON-safety are the interface layer's job; this layer only coordinates. There
         is no ERP connector, so this is the only path transaction data enters the platform.
+
+        Before anything is persisted, the whole batch runs through the data-quality checks in
+        ``data_quality.py``: a record that cannot be safely persisted (missing/wrong-typed
+        field, non-finite amount, malformed currency, non-mapping payload) raises
+        ``InvalidTransactionRecordsError`` (HTTP 422) and *nothing* is written, so a bad batch
+        can never half-import. Suspicious-but-persistable records (a duplicate of an earlier
+        row in the same batch, a non-positive amount, a future date) are imported anyway —
+        a duplicate payment is exactly what the duplicate-payment rule exists to detect,
+        so blocking it here would hide the signal.
+
+        The check's report is persisted (when a recorder is wired) *before* either outcome
+        above — before the 422 on an invalid batch and before ``bulk_create`` on a valid
+        one — so a failed import is still auditable through
+        ``GET .../data-quality-reports``. The import response itself is unchanged (still
+        just the list of transactions); the report is retrieved by its id / batch id via
+        ``get_data_quality_report`` / ``list_data_quality_reports``.
         """
+        report = check_transaction_records(records)
+        await self._persist_data_quality_report(
+            engagement_id=engagement_id,
+            batch_id=str(uuid.uuid4()),
+            report=report,
+            created_by=created_by,
+        )
+        if not report.is_valid:
+            raise InvalidTransactionRecordsError(report)
+
         now = datetime.now(UTC)
         transactions = [
             Transaction(
@@ -105,6 +192,23 @@ class RiskService:
 
     async def list_transactions(self, engagement_id: str) -> list[Transaction]:
         return await self._transactions.list_for_engagement(engagement_id)
+
+    async def get_data_quality_report(self, report_id: str) -> DataQualityReportRecord:
+        report = (
+            await self._dq_reports.get(report_id) if self._dq_reports is not None else None
+        )
+        if report is None:
+            raise NotFoundError(f"Data-quality report {report_id} not found.")
+        return report
+
+    async def list_data_quality_reports(
+        self, engagement_id: str
+    ) -> list[DataQualityReportRecord]:
+        """No recorder wired (e.g. a test constructing the service with five arguments) means
+        no reports were ever persisted — an empty list, not an error."""
+        if self._dq_reports is None:
+            return []
+        return await self._dq_reports.list_for_engagement(engagement_id)
 
     async def scan_for_anomalies(
         self, *, engagement_id: str, structuring_threshold: Decimal = Decimal("10000")
@@ -209,7 +313,9 @@ class RiskService:
         transactions than the ML minimum sample size (``ml_signals.py``) still gets rule-engine-
         and graph-only scores; a transaction with no vendor name has no graph-centrality signal;
         an engagement that never called ``POST .../knowledge-graph/resolve`` gets no
-        graph-centrality signal at all (an empty vendor-count map, not an error) — see
+        graph-centrality signal at all (an empty vendor-count map, not an error) — and the same
+        applies when the Neo4j centrality lookup itself fails (outage, timeout): scoring
+        degrades to rule-engine + ML-only scores and logs a warning, it never aborts. See
         ``combine_signals``'s own docstring for how partial signals are handled. Idempotent:
         recomputing under the same fixed score version refreshes each transaction's row via
         ``RiskScoreRepository.bulk_upsert``.
@@ -230,9 +336,24 @@ class RiskService:
         features = build_feature_matrix(transactions)
         isolation_forest_scores = compute_isolation_forest_scores(features)
         hdbscan_noise_flags = compute_hdbscan_noise_flags(features)
-        vendor_transaction_counts = await self._vendor_centrality.get_vendor_transaction_counts(
-            engagement_id=engagement_id
-        )
+        # The graph-centrality signal is best-effort, not a hard prerequisite: Neo4j is a
+        # separate store from Postgres, and a Neo4j outage (or an engagement that never ran
+        # vendor resolution) must degrade risk scoring to rule-engine + ML-only scores,
+        # never fail the whole computation — a real person scores every transaction even
+        # when the knowledge graph is down. Previously this call was unguarded, so a Neo4j
+        # error aborted `compute_risk_scores` outright, contradicting this method's own
+        # docstring.
+        try:
+            vendor_transaction_counts = await self._vendor_centrality.get_vendor_transaction_counts(
+                engagement_id=engagement_id
+            )
+        except Exception as exc:
+            logger.warning(
+                "risk_score_vendor_centrality_unavailable",
+                engagement_id=engagement_id,
+                error=str(exc),
+            )
+            vendor_transaction_counts = {}
 
         now = datetime.now(UTC)
         scores = []

@@ -267,3 +267,146 @@ export interface ModelValidationResult {
   baseline_combined_auc: number | null;
   combiner_ablation: CombinerAblationEntry[];
 }
+
+/* ------------------------------------------------------------------ */
+/* Pipeline, data quality, evals and prompts — the engine behind the */
+/* audit flows (Evidence, Evaluation, Copilot).                       */
+/* ------------------------------------------------------------------ */
+
+/** Mirrors `_pipeline_run_response` (apps/api ingestion/interface/router.py). */
+export type PipelineRunStatus = "pending" | "running" | "succeeded" | "failed";
+
+export interface PipelineRun {
+  id: string;
+  engagement_id: string;
+  document_id: string;
+  status: PipelineRunStatus;
+  stage: string;
+  rows_in: number;
+  rows_deduped: number;
+  chunks_created: number;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+/**
+ * Mirrors `get_document_lineage` (ingestion/interface/router.py) — the field names are the
+ * backend's actual ones (`original_filename`, `mime_type`, `document_id`), not shortened forms.
+ */
+export interface LineageChunk {
+  id: string;
+  chunk_index: number;
+  text: string;
+  char_start: number;
+  char_end: number;
+  created_at: string;
+}
+
+export interface DocumentLineage {
+  document_id: string;
+  engagement_id: string;
+  original_filename: string;
+  sha256_hash: string;
+  mime_type: string;
+  status: string;
+  duplicate_of: string | null;
+  chunks: LineageChunk[];
+}
+
+/** Mirrors `_data_quality_report_response` (apps/api risk/interface/router.py). */
+export interface DataQualityIssue {
+  record_index: number;
+  field: string;
+  code: string;
+  severity: string;
+  message: string;
+}
+
+export interface DataQualityReport {
+  id: string;
+  engagement_id: string;
+  batch_id: string;
+  total_records: number;
+  error_count: number;
+  warning_count: number;
+  is_valid: boolean;
+  issues: DataQualityIssue[];
+  created_by: string;
+  created_at: string;
+}
+
+/** Mirrors `_hybrid_search_result_response` (apps/api retrieval/interface/router.py). RRF-fused:
+ * `rank` is the fused score; `keyword_rank` / `semantic_rank` are the 1-based positions in each
+ * leg, null when the chunk was absent from that leg. */
+export interface HybridSearchResult {
+  chunk_id: string;
+  document_id: string;
+  text: string;
+  rank: number;
+  keyword_rank: number | null;
+  semantic_rank: number | null;
+  fused_score: number;
+}
+
+/** Mirrors `_embedding_job_response` (retrieval/interface/router.py). */
+export type EmbeddingJobStatus = "pending" | "running" | "succeeded" | "failed";
+
+export interface EmbeddingJob {
+  job_id: string;
+  document_id: string;
+  status: EmbeddingJobStatus;
+  embedded_count: number;
+  error: string | null;
+  created_at: string | null;
+  finished_at: string | null;
+}
+
+/** Mirrors `PromptVersionResponse` (agent-orchestrator interface/schemas.py). Prompt versions are
+ * global-by-role — they carry no engagement_id. */
+export type PromptVersionStatus = "draft" | "active" | "archived";
+
+export interface PromptVersion {
+  id: string;
+  role: string;
+  version: number;
+  content: string;
+  model_alias: string;
+  status: PromptVersionStatus;
+  created_by: string | null;
+  created_at: string | null;
+  promoted_at: string | null;
+}
+
+/** Mirrors `EvalRunResponse` (agent-orchestrator interface/schemas.py). `aggregate` is the
+ * run-level summary JSONB: mean_coverage, unknown_citation_count, judge_available, cases. */
+export interface EvalCaseResult {
+  case_index: number;
+  passed: boolean;
+  coverage: number;
+  unknown_citations: string[];
+  unused_passages: string[];
+  judge_score: number | null;
+}
+
+export interface EvalRun {
+  id: string;
+  engagement_id: string;
+  status: string;
+  case_count: number;
+  pass_count: number;
+  aggregate: Record<string, unknown>;
+  judge_available: boolean;
+  results: EvalCaseResult[];
+  created_by: string | null;
+  created_at: string | null;
+}
+
+/** Mirrors `GuardrailTestResponse` (agent-orchestrator interface/schemas.py). `blocked` is true
+ * exactly when an injection pattern hits; PII is reported and redacted, never a block. */
+export interface GuardrailTestResult {
+  blocked: boolean;
+  redacted_text: string;
+  pii_hits: Record<string, string>[];
+  injection_hits: Record<string, string>[];
+}
