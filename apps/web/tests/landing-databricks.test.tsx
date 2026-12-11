@@ -55,6 +55,11 @@ function renderLogin(): string {
 }
 
 describe("landing hero + Meridian story", () => {
+  it("does not label the product as an 'audit intelligence platform'", async () => {
+    const html = await renderLanding();
+    expect(html.toLowerCase()).not.toContain("audit intelligence platform");
+  });
+
   it("keeps the sharp promise hero", async () => {
     const html = await renderLanding();
     expect(html).toContain("Every transaction tested.");
@@ -80,11 +85,7 @@ describe("landing hero + Meridian story", () => {
     expect(html).toContain("of transactions tested — not a sample");
     expect(html).toContain("$2,321.70");
     expect(html).toContain("sample would have missed");
-    // Unit tests passing across API (1134) + agent (493) + web (207) at
-    // the last verified run. If a suite grows, this number must be
-    // re-counted — that is the point of the assertion.
-    expect(html).toContain("1,834");
-    expect(html).toContain("unit tests passing");
+    expect(html).toContain("findings reach a report without a human signature");
   });
 });
 

@@ -1,7 +1,22 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { Logo } from "@/components/Logo";
+import {
+  ArrowRight,
+  Check,
+  EyeOff,
+  FileCheck2,
+  Fingerprint,
+  Link2,
+  Network,
+  Power,
+  ScanSearch,
+  Scale,
+  ShieldCheck,
+  Sparkles,
+  type LucideIcon,
+} from "lucide-react";
+
 import { Reveal, StatCounter } from "@/components/Reveal";
 import { getSessionPersona } from "@/server/session";
 
@@ -12,7 +27,7 @@ import { getSessionPersona } from "@/server/session";
  * non-default value exports from a page module.)
  */
 const LANDING_HERO = {
-  kicker: "Audit intelligence platform",
+  pill: "Nothing is reported until a human signs it",
   title: "Every transaction tested. Every finding cited.",
   lede: "Every finding cited to the exact document. Nothing reported until a human signs it. Full-population evidence review, AI-assisted risk scoring, and fraud detection — with every finding traceable back to its source evidence and every AI draft signed off by a human before it counts.",
 };
@@ -31,11 +46,9 @@ const LANDING_STATS = [
     label: "duplicate payment a 30-item sample would have missed",
   },
   {
-    // Unit tests passing across the API, agent and web suites, counted
-    // at the last verified run (see tests/landing-databricks.test.tsx).
-    value: 1834,
+    value: 0,
     fractionDigits: 0,
-    label: "unit tests passing across API, agent and web",
+    label: "findings reach a report without a human signature",
   },
 ] as const;
 
@@ -50,6 +63,9 @@ const MERIDIAN_STORY = {
   documents: 18,
   transactions: 170,
 };
+
+const SECURITY_ICONS: LucideIcon[] = [Link2, Scale, EyeOff, ShieldCheck, Power];
+const CAPABILITY_ICONS: LucideIcon[] = [ScanSearch, Sparkles, Fingerprint, Network, Scale, FileCheck2];
 
 const SECURITY_ITEMS = [
   {
@@ -130,21 +146,6 @@ const SHOWCASE = [
   { title: "Ray", body: "Ask, act, investigate.", href: "/engagements" },
 ];
 
-const EXPLORE = [
-  {
-    title: "Explore what's possible",
-    body: "Upload evidence, run a risk scan, and draft your first evidence-cited finding — all inside one engagement, with a human sign-off at every step.",
-    cta: "Open your workspace",
-    href: "/engagements",
-  },
-  {
-    title: "AI that shows its work",
-    body: "Every Ray answer and every agent investigation is grounded in real evidence, with citations to exact source offsets — never a fabricated citation.",
-    cta: "Sign in to meet Ray",
-    href: "/login",
-  },
-];
-
 const HOW_IT_WORKS = [
   {
     n: "1",
@@ -168,56 +169,108 @@ export default async function LandingPage() {
   if (persona) redirect("/engagements");
 
   return (
-    <div className="mx-auto max-w-5xl">
-      {/* Evidline hero — huge, centred, one idea, two pill CTAs. */}
-      <section className="py-16 text-center sm:py-20">
-        <div
-          className="fade-in-up mx-auto flex items-center justify-center"
-          style={{ "--stagger": "0ms" } as React.CSSProperties}
-        >
-          <Logo size={40} />
+    <div className="lp mx-auto max-w-6xl">
+      {/* ───────── Hero ───────── */}
+      <section className="lp-hero">
+        <div className="lp-aurora" aria-hidden="true">
+          <span className="lp-blob lp-blob-a" />
+          <span className="lp-blob lp-blob-b" />
+          <span className="lp-blob lp-blob-c" />
         </div>
-        <p className="fade-in-up kicker mt-6" style={{ "--stagger": "60ms" } as React.CSSProperties}>
-          {LANDING_HERO.kicker}
-        </p>
-        <h1
-          className="fade-in-up mx-auto mt-3 max-w-3xl text-5xl font-medium leading-[1.1] tracking-tight text-ink sm:text-6xl"
-          style={{ "--stagger": "120ms" } as React.CSSProperties}
-        >
-          Every transaction tested.{" "}
-          <span className="text-brand">Every finding cited.</span>
-        </h1>
-        <p
-          className="lede fade-in-up mx-auto mt-5 max-w-[62ch] text-base sm:text-lg"
-          style={{ "--stagger": "180ms" } as React.CSSProperties}
-        >
-          {LANDING_HERO.lede}
-        </p>
-        <div
-          className="fade-in-up mt-8 flex flex-wrap items-center justify-center gap-3"
-          style={{ "--stagger": "240ms" } as React.CSSProperties}
-        >
-          <Link href="/login?intent=create" className="btn btn-primary px-6 py-2.5 text-sm">
-            Create account
-          </Link>
-          <Link href="/login" className="btn px-6 py-2.5 text-sm">
-            Sign in
-          </Link>
+        <div className="lp-grid" aria-hidden="true" />
+
+        <div className="lp-hero-copy">
+          <p className="lp-pill fade-in-up" style={{ "--stagger": "0ms" } as React.CSSProperties}>
+            <span className="lp-pill-dot" aria-hidden="true" />
+            {LANDING_HERO.pill}
+          </p>
+          <h1
+            className="fade-in-up mt-6 text-4xl font-semibold leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl"
+            style={{ "--stagger": "80ms" } as React.CSSProperties}
+          >
+            Every transaction tested.
+            <br />
+            <span className="lp-gradient-text">Every finding cited.</span>
+          </h1>
+          <p
+            className="fade-in-up mx-auto mt-6 max-w-[60ch] text-base leading-relaxed text-slate-300 sm:text-lg"
+            style={{ "--stagger": "160ms" } as React.CSSProperties}
+          >
+            {LANDING_HERO.lede}
+          </p>
+          <div
+            className="fade-in-up mt-9 flex flex-wrap items-center justify-center gap-3"
+            style={{ "--stagger": "240ms" } as React.CSSProperties}
+          >
+            <Link href="/login?intent=create" className="lp-btn lp-btn-solid">
+              Create account
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+            <Link href="/login" className="lp-btn lp-btn-ghost">
+              Sign in
+            </Link>
+          </div>
         </div>
+
+        {/* Product preview — the Meridian finding as the product shows it. */}
         <div
-          className="beam-accent beam-divider fade-in-up mx-auto mt-12 max-w-2xl"
-          style={{ "--stagger": "300ms" } as React.CSSProperties}
-          aria-hidden="true"
-        />
+          className="lp-window fade-in-up"
+          style={{ "--stagger": "340ms" } as React.CSSProperties}
+          role="img"
+          aria-label={`Preview of a finding: duplicate payment to ${MERIDIAN_STORY.vendor}, ${MERIDIAN_STORY.amount}, cited to two invoices and awaiting human sign-off`}
+        >
+          <div className="lp-window-bar" aria-hidden="true">
+            <i /> <i /> <i />
+            <span>Findings · Meridian Logistics</span>
+          </div>
+          <div className="lp-window-body" aria-hidden="true">
+            <div className="lp-finding">
+              <div className="lp-finding-head">
+                <span className="lp-chip lp-chip-high">High</span>
+                <span className="lp-finding-title">Duplicate payment — {MERIDIAN_STORY.vendor}</span>
+                <span className="lp-amount">{MERIDIAN_STORY.amount}</span>
+              </div>
+              <p className="lp-finding-text">
+                The same shipment was invoiced twice, {MERIDIAN_STORY.gapDays}. Flagged by the
+                duplicate-payment rule and confirmed against the vendor graph.
+              </p>
+              <div className="lp-cites">
+                <span className="lp-cite">
+                  <FileCheck2 size={13} /> {MERIDIAN_STORY.firstInvoice}
+                </span>
+                <span className="lp-cite">
+                  <FileCheck2 size={13} /> {MERIDIAN_STORY.secondInvoice}
+                </span>
+                <span className="lp-cite lp-cite-rule">
+                  <ScanSearch size={13} /> Duplicate rule
+                </span>
+              </div>
+              <div className="lp-steps">
+                <div className="lp-step lp-step-done">
+                  <Check size={12} /> Detected
+                </div>
+                <div className="lp-step-line" />
+                <div className="lp-step lp-step-done">
+                  <Check size={12} /> Cited
+                </div>
+                <div className="lp-step-line" />
+                <div className="lp-step lp-step-wait">
+                  <span className="lp-step-pulse" /> Awaiting human sign-off
+                </div>
+              </div>
+              <span className="lp-scan" />
+            </div>
+          </div>
+        </div>
       </section>
 
-      {/* Animated counter row — verified figures only, counting up on reveal. */}
+      {/* ───────── Numbers ───────── */}
       <Reveal>
-        <section aria-label="Evidline in numbers">
+        <section aria-label="Evidline in numbers" className="mt-14">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {LANDING_STATS.map((s) => (
-              <div key={s.label} className="card text-center">
-                <div className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
+              <div key={s.label} className="lp-stat">
+                <div className="stat-value text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
                   <StatCounter
                     value={s.value}
                     fractionDigits={s.fractionDigits}
@@ -230,33 +283,45 @@ export default async function LandingPage() {
               </div>
             ))}
           </div>
-          <p className="muted mt-3 text-center text-xs">
-            Figures from the demo workspace sample data and the project&apos;s own test suite.
-          </p>
         </section>
       </Reveal>
 
-      {/* Showcase card row — the surfaces inside an engagement. The cards
-          link to the engagements list (the app entry): there is no
-          engagement to deep-link to from a public page, so the heading
-          says so instead of pretending each card opens its surface. */}
+      {/* ───────── Capabilities ───────── */}
       <Reveal>
-        <section aria-label="Workspaces" className="mt-16">
-          <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            Inside your workspace
-          </h2>
-          <p className="lede mt-3">
-            Sign in to open these surfaces in your engagement.
+        <section className="mt-24">
+          <p className="lp-eyebrow">Capabilities</p>
+          <h2 className="lp-h2">What Evidline can do</h2>
+          <p className="lede mt-3 max-w-[60ch]">
+            Six capabilities, one engagement — built so AI can propose, retrieve, and draft, but
+            never publish a finding on its own.
           </p>
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {CAPABILITIES.map((c, i) => {
+              const Icon = CAPABILITY_ICONS[i] ?? Sparkles;
+              return (
+                <div key={c.title} className="lp-card">
+                  <span className="lp-icon">
+                    <Icon size={20} aria-hidden="true" />
+                  </span>
+                  <div className="mt-4 text-lg font-semibold text-ink">{c.title}</div>
+                  <p className="muted mt-2">{c.body}</p>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      </Reveal>
+
+      {/* ───────── Workspaces ───────── */}
+      <Reveal>
+        <section aria-label="Workspaces" className="mt-24">
+          <p className="lp-eyebrow">The workspace</p>
+          <h2 className="lp-h2">Inside your workspace</h2>
+          <p className="lede mt-3">Sign in to open these surfaces in your engagement.</p>
           <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            {SHOWCASE.map((c, i) => (
-              <Link
-                key={c.title}
-                href={c.href}
-                className="card fade-in-up !p-5 no-underline hover:-translate-y-0.5"
-                style={{ "--stagger": `${i * 60}ms` } as React.CSSProperties}
-              >
-                <div className="font-medium text-ink">{c.title}</div>
+            {SHOWCASE.map((c) => (
+              <Link key={c.title} href={c.href} className="lp-tile">
+                <div className="font-semibold text-ink">{c.title}</div>
                 <p className="muted mt-1.5">{c.body}</p>
               </Link>
             ))}
@@ -264,113 +329,53 @@ export default async function LandingPage() {
         </section>
       </Reveal>
 
-      {/* The demo story — a real seeded scenario, with real numbers. */}
+      {/* ───────── Meridian story ───────── */}
       <Reveal>
-        <section className="mt-16">
-          <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            See it on real sample data
-          </h2>
-          <p className="lede mt-3">
-            The demo workspace ships with {MERIDIAN_STORY.documents} documents and{" "}
-            {MERIDIAN_STORY.transactions} transactions — including a planted duplicate payment,
-            exactly the kind sampling misses.
-          </p>
-          <div className="card mt-8 !p-8">
-            <p className="kicker">Demo story · {MERIDIAN_STORY.vendor}</p>
-            <h3 className="mt-2 text-2xl font-medium tracking-tight text-ink">
-              The same invoice, paid twice
-            </h3>
-            <p className="muted mt-3">
-              {MERIDIAN_STORY.vendor} invoiced{" "}
-              <span className="mono">{MERIDIAN_STORY.firstInvoice}</span> on{" "}
-              {MERIDIAN_STORY.firstDate}, then invoiced the same shipment again as{" "}
-              <span className="mono">{MERIDIAN_STORY.secondInvoice}</span> on{" "}
-              {MERIDIAN_STORY.secondDate} —{" "}
-              <strong className="text-ink">{MERIDIAN_STORY.amount}</strong> both times,{" "}
-              {MERIDIAN_STORY.gapDays}. The duplicate rule flags the pair, the knowledge graph
-              shows the vendor behind both payments, and the finding cites both invoices by
-              document and chunk. A human confirms it before it ever reaches a report.
-            </p>
-            <Link href="/login" className="btn btn-primary mt-6 inline-flex px-5 py-2.5 text-sm">
-              Try it with the demo account
-            </Link>
-          </div>
-        </section>
-      </Reveal>
-
-      {/* Staggered capabilities grid. */}
-      <Reveal>
-        <section className="mt-16">
-          <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            What Evidline can do
-          </h2>
-          <p className="lede mt-3">
-            Six capabilities, one engagement — built so AI can propose, retrieve, and draft, but
-            never publish a finding on its own.
-          </p>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {CAPABILITIES.map((c, i) => (
-              <div
-                key={c.title}
-                className={`card ${i % 3 === 1 ? "lg:translate-y-6" : "hover:-translate-y-0.5"}`}
-              >
-                <div className="text-lg font-medium text-ink">{c.title}</div>
-                <p className="muted mt-2">{c.body}</p>
-              </div>
-            ))}
-          </div>
-        </section>
-      </Reveal>
-
-      {/* Security band — controls already built into the product. */}
-      <Reveal>
-        <section className="mt-16">
-          <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            Built so nothing slips through unseen
-          </h2>
-          <p className="lede mt-3">
-            The controls auditors ask for first are already in the product — not a roadmap
-            promise.
-          </p>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {SECURITY_ITEMS.map((item) => (
-              <div key={item.title} className="card hover:-translate-y-0.5">
-                <div className="text-lg font-medium text-ink">{item.title}</div>
-                <p className="muted mt-2">{item.body}</p>
-              </div>
-            ))}
-            <div className="card flex flex-col justify-between border-brand hover:-translate-y-0.5">
-              <div>
-                <div className="text-lg font-medium text-ink">See the controls in action</div>
-                <p className="muted mt-2">
-                  The demo workspace shows the audit trail, sign-off and guardrails on the same
-                  sample data as the Meridian story.
-                </p>
-              </div>
-              <Link
-                href="/login"
-                className="btn btn-primary mt-6 inline-flex self-start px-5 py-2.5 text-sm"
-              >
+        <section className="mt-24">
+          <div className="lp-story">
+            <div>
+              <p className="lp-eyebrow !text-sky-300">Demo story · {MERIDIAN_STORY.vendor}</p>
+              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+                See it on real sample data
+              </h2>
+              <p className="mt-3 max-w-[48ch] text-slate-300">
+                The demo workspace ships with {MERIDIAN_STORY.documents} documents and{" "}
+                {MERIDIAN_STORY.transactions} transactions — including a planted duplicate
+                payment, exactly the kind sampling misses.
+              </p>
+              <Link href="/login" className="lp-btn lp-btn-solid mt-7 inline-flex">
                 Try it with the demo account
+                <ArrowRight size={16} aria-hidden="true" />
               </Link>
+            </div>
+            <div className="lp-story-card">
+              <h3 className="text-xl font-semibold text-white">The same invoice, paid twice</h3>
+              <p className="mt-3 text-sm leading-relaxed text-slate-300">
+                {MERIDIAN_STORY.vendor} invoiced{" "}
+                <span className="mono text-sky-200">{MERIDIAN_STORY.firstInvoice}</span> on{" "}
+                {MERIDIAN_STORY.firstDate}, then invoiced the same shipment again as{" "}
+                <span className="mono text-sky-200">{MERIDIAN_STORY.secondInvoice}</span> on{" "}
+                {MERIDIAN_STORY.secondDate} —{" "}
+                <strong className="text-white">{MERIDIAN_STORY.amount}</strong> both times,{" "}
+                {MERIDIAN_STORY.gapDays}. The duplicate rule flags the pair, the knowledge graph
+                shows the vendor behind both payments, and the finding cites both invoices by
+                document and chunk. A human confirms it before it ever reaches a report.
+              </p>
             </div>
           </div>
         </section>
       </Reveal>
 
-      {/* How it works — 3 steps, real flow, no invented claims. */}
+      {/* ───────── How it works ───────── */}
       <Reveal>
-        <section className="mt-16">
-          <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            How it works
-          </h2>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <section className="mt-24">
+          <p className="lp-eyebrow">Process</p>
+          <h2 className="lp-h2">How it works</h2>
+          <div className="lp-timeline mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3">
             {HOW_IT_WORKS.map((s) => (
-              <div key={s.n} className="card hover:-translate-y-0.5">
-                <div className="landing-step-num flex h-10 w-10 items-center justify-center rounded-full text-lg font-medium">
-                  {s.n}
-                </div>
-                <div className="mt-4 text-lg font-medium text-ink">{s.title}</div>
+              <div key={s.n} className="lp-card">
+                <div className="lp-num">{s.n}</div>
+                <div className="mt-4 text-lg font-semibold text-ink">{s.title}</div>
                 <p className="muted mt-2">{s.body}</p>
               </div>
             ))}
@@ -378,23 +383,58 @@ export default async function LandingPage() {
         </section>
       </Reveal>
 
-      {/* The AI shows its work — evaluation, traces, model choice and
-          guardrails are part of the tool, not a plan or a promise. This
-          section replaces the old one that sold plans: the product is in
-          its first phase of creation, so the landing sells the tool itself. */}
+      {/* ───────── Security ───────── */}
       <Reveal>
-        <section className="mt-16">
-          <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            The AI shows its work
-          </h2>
-          <p className="lede mt-3">
+        <section className="mt-24">
+          <p className="lp-eyebrow">Trust &amp; control</p>
+          <h2 className="lp-h2">Built so nothing slips through unseen</h2>
+          <p className="lede mt-3 max-w-[60ch]">
+            The controls auditors ask for first are already in the product — not a roadmap
+            promise.
+          </p>
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {SECURITY_ITEMS.map((item, i) => {
+              const Icon = SECURITY_ICONS[i] ?? ShieldCheck;
+              return (
+                <div key={item.title} className="lp-card">
+                  <span className="lp-icon">
+                    <Icon size={20} aria-hidden="true" />
+                  </span>
+                  <div className="mt-4 text-lg font-semibold text-ink">{item.title}</div>
+                  <p className="muted mt-2">{item.body}</p>
+                </div>
+              );
+            })}
+            <div className="lp-card lp-card-accent flex flex-col justify-between">
+              <div>
+                <div className="text-lg font-semibold text-ink">See the controls in action</div>
+                <p className="muted mt-2">
+                  The demo workspace shows the audit trail, sign-off and guardrails on the same
+                  sample data as the Meridian story.
+                </p>
+              </div>
+              <Link href="/login" className="lp-btn lp-btn-brand mt-6 self-start">
+                Try it with the demo account
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            </div>
+          </div>
+        </section>
+      </Reveal>
+
+      {/* ───────── The AI shows its work ───────── */}
+      <Reveal>
+        <section className="mt-24">
+          <p className="lp-eyebrow">Transparency</p>
+          <h2 className="lp-h2">The AI shows its work</h2>
+          <p className="lede mt-3 max-w-[60ch]">
             Trust in an audit tool is earned in the open — every number below is measured in the
             product, and every agent step is visible while it happens.
           </p>
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
             {TRANSPARENCY.map((item) => (
-              <div key={item.title} className="card hover:-translate-y-0.5">
-                <div className="text-lg font-medium text-ink">{item.title}</div>
+              <div key={item.title} className="lp-card">
+                <div className="text-lg font-semibold text-ink">{item.title}</div>
                 <p className="muted mt-2">{item.body}</p>
               </div>
             ))}
@@ -402,18 +442,29 @@ export default async function LandingPage() {
         </section>
       </Reveal>
 
-      {/* Explore what's possible — large Evidline cards. */}
+      {/* ───────── Closing call to action ───────── */}
       <Reveal>
-        <section className="mt-16 grid grid-cols-1 gap-4 md:grid-cols-2">
-          {EXPLORE.map((c) => (
-            <div key={c.title} className="card !p-8 hover:-translate-y-0.5">
-              <h3 className="text-2xl font-medium tracking-tight text-ink">{c.title}</h3>
-              <p className="muted mt-3">{c.body}</p>
-              <Link href={c.href} className="btn btn-primary mt-6 inline-flex px-5 py-2.5 text-sm">
-                {c.cta}
-              </Link>
-            </div>
-          ))}
+        <section className="lp-cta mt-24">
+          <div className="lp-aurora" aria-hidden="true">
+            <span className="lp-blob lp-blob-a" />
+            <span className="lp-blob lp-blob-b" />
+          </div>
+          <h2 className="relative text-3xl font-semibold tracking-tight text-white sm:text-5xl">
+            Findings you can stand behind.
+          </h2>
+          <p className="relative mx-auto mt-4 max-w-[52ch] text-slate-300">
+            Upload evidence, run a risk scan, and draft your first evidence-cited finding — all
+            inside one engagement, with a human sign-off at every step.
+          </p>
+          <div className="relative mt-8 flex flex-wrap items-center justify-center gap-3">
+            <Link href="/login?intent=create" className="lp-btn lp-btn-solid">
+              Create account
+              <ArrowRight size={16} aria-hidden="true" />
+            </Link>
+            <Link href="/login" className="lp-btn lp-btn-ghost">
+              Sign in to meet Ray
+            </Link>
+          </div>
         </section>
       </Reveal>
     </div>
