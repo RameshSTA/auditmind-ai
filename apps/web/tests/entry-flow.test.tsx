@@ -11,7 +11,7 @@ import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import { LoginForm } from "../src/components/LoginForm";
-import { ChevronsMark } from "../src/components/Logo";
+import { Logo } from "../src/components/Logo";
 import { WorkspaceHome } from "../src/components/WorkspaceHome";
 import { parseGovernanceTab } from "../src/lib/governance";
 import {
@@ -131,12 +131,13 @@ describe("LoginForm (two-step card)", () => {
   });
 });
 
-describe("ChevronsMark", () => {
-  it("renders three red chevrons, no cubes", () => {
-    const html = renderToString(createElement(ChevronsMark, { size: 24 }));
-    expect(html).toContain("<svg");
-    expect(html).toContain("#FF3621");
-    expect(html.match(/<path/g)?.length).toBe(3);
+describe("Logo", () => {
+  it("is the name only: a two-tone wordmark with no icon", () => {
+    const html = renderToString(createElement(Logo, { size: 28 }));
+    expect(html).toContain("Evid");
+    expect(html).toContain("line");
+    expect(html).toContain('aria-label="Evidline"');
+    expect(html).not.toContain("<svg");
   });
 });
 

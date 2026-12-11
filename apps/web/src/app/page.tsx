@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 
-import { ChevronsMark } from "@/components/Logo";
+import { Logo } from "@/components/Logo";
 import { Reveal, StatCounter } from "@/components/Reveal";
 import { getSessionPersona } from "@/server/session";
 
@@ -33,7 +33,7 @@ const LANDING_STATS = [
   {
     // Unit tests passing across the API, agent and web suites, counted
     // at the last verified run (see tests/landing-databricks.test.tsx).
-    value: 1631,
+    value: 1834,
     fractionDigits: 0,
     label: "unit tests passing across API, agent and web",
   },
@@ -169,13 +169,13 @@ export default async function LandingPage() {
 
   return (
     <div className="mx-auto max-w-5xl">
-      {/* AuditMind hero — huge, centred, one idea, two pill CTAs. */}
+      {/* Evidline hero — huge, centred, one idea, two pill CTAs. */}
       <section className="py-16 text-center sm:py-20">
         <div
-          className="fade-in-up mx-auto flex h-14 w-14 items-center justify-center rounded-3xl border border-line-strong bg-paper text-brand"
+          className="fade-in-up mx-auto flex items-center justify-center"
           style={{ "--stagger": "0ms" } as React.CSSProperties}
         >
-          <ChevronsMark size={28} />
+          <Logo size={40} />
         </div>
         <p className="fade-in-up kicker mt-6" style={{ "--stagger": "60ms" } as React.CSSProperties}>
           {LANDING_HERO.kicker}
@@ -213,7 +213,7 @@ export default async function LandingPage() {
 
       {/* Animated counter row — verified figures only, counting up on reveal. */}
       <Reveal>
-        <section aria-label="AuditMind in numbers">
+        <section aria-label="Evidline in numbers">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             {LANDING_STATS.map((s) => (
               <div key={s.label} className="card text-center">
@@ -302,7 +302,7 @@ export default async function LandingPage() {
       <Reveal>
         <section className="mt-16">
           <h2 className="text-3xl font-medium tracking-tight text-ink sm:text-4xl">
-            What AuditMind AI can do
+            What Evidline can do
           </h2>
           <p className="lede mt-3">
             Six capabilities, one engagement — built so AI can propose, retrieve, and draft, but
@@ -402,7 +402,7 @@ export default async function LandingPage() {
         </section>
       </Reveal>
 
-      {/* Explore what's possible — large AuditMind cards. */}
+      {/* Explore what's possible — large Evidline cards. */}
       <Reveal>
         <section className="mt-16 grid grid-cols-1 gap-4 md:grid-cols-2">
           {EXPLORE.map((c) => (

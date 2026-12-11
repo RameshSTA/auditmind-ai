@@ -104,7 +104,7 @@ function ConnectionSection({ engagementId }: { engagementId: string }) {
     <section className="panel" aria-labelledby="xero-connection-heading">
       <h2 id="xero-connection-heading">Xero connection</h2>
       <p className="panel-lede">
-        Live accounting data, read-first — AuditMind reads from Xero and never
+        Live accounting data, read-first — Evidline reads from Xero and never
         posts back. Syncs are incremental (deltas only), never a full re-pull.
       </p>
 
@@ -118,7 +118,7 @@ function ConnectionSection({ engagementId }: { engagementId: string }) {
       )}
       {data.configured && !data.connected && (
         <p className="muted">
-          Configured but not connected. Connect below to authorise AuditMind to
+          Configured but not connected. Connect below to authorise Evidline to
           read this engagement&apos;s Xero organisation.
         </p>
       )}

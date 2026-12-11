@@ -278,6 +278,13 @@ class Settings(BaseSettings):
         "addition; until then, self-service signup has exactly one engagement to join.",
     )
 
+    self_signup_enabled: bool = Field(
+        default=True,
+        description="Whether POST /v1/auth/register is open. Signup joins the single shared "
+        "default engagement, so a deployment that is not meant to be open to anyone who finds "
+        "the URL sets AUDITMIND_SELF_SIGNUP_ENABLED=false and provisions accounts itself.",
+    )
+
     # --- Auth wave: WebAuthn / passkeys ---
     # The relying-party id must be the registrable domain the app is served from (passkeys are
     # bound to it); ``webauthn_origin`` must be the exact origin the browser reports (scheme +

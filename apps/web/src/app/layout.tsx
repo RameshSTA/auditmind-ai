@@ -24,9 +24,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "AuditMind AI",
+  title: "Evidline",
   description:
-    "AuditMind AI is an enterprise audit intelligence platform: full-population evidence review, AI-assisted risk scoring, and fraud detection with every finding traceable to source evidence.",
+    "Evidline is an enterprise audit intelligence platform: full-population evidence review, AI-assisted risk scoring, and fraud detection with every finding traceable to source evidence.",
 };
 
 /** Reads the stored theme preference (SettingsPanel.tsx writes it) and applies it before first

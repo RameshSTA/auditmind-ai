@@ -96,7 +96,7 @@ export function McpPanel({
       <section>
         <h2>MCP tools</h2>
         <p className="lede mt-1">
-          AuditMind&apos;s tools, exposed over the Model Context Protocol.
+          Evidline&apos;s tools, exposed over the Model Context Protocol.
           Built-in servers are read-only first — the only writes are a
           draft finding (which waits for human sign-off) and an approval
           request (which never executes the write itself). Every call is

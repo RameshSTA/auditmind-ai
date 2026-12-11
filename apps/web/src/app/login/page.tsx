@@ -1,12 +1,12 @@
 import { redirect } from "next/navigation";
 
 import { LoginForm } from "@/components/LoginForm";
-import { ChevronsMark } from "@/components/Logo";
+import { Logo } from "@/components/Logo";
 import { DEV_PERSONAS } from "@/server/dev-auth";
 import { getSessionPersona } from "@/server/session";
 
 /**
- * Log in — a very light grey screen, the rising-chevrons mark and lowercase "auditmind"
+ * Log in — a very light grey screen, the rising-chevrons mark and lowercase "Evidline"
  * wordmark centred at the top, and the white card below it. Signing in here verifies email +
  * password against `identity.credentials` (real bcrypt hashes); creating an account writes a
  * real `identity.users` + `identity.credentials` row and auto-joins the demo engagement with
@@ -36,8 +36,7 @@ export default async function LoginPage({
   return (
     <div className="login-screen-inner">
       <div className="login-brand">
-        <ChevronsMark size={40} />
-        <span className="login-wordmark">auditmind</span>
+        <Logo size={44} />
       </div>
       <LoginForm
         initialMode={intent === "create" ? "create" : "signin"}

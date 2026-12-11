@@ -1,0 +1,21 @@
+# Public entry point. With a real domain in SITE_ADDRESS, Caddy obtains and renews a Let's Encrypt
+# certificate automatically and redirects HTTP -> HTTPS. `http://localhost` gives a plain-HTTP
+# local test.
+{$SITE_ADDRESS} {
+	encode zstd gzip
+
+	# The BFF's token-verification keys are for the API/agent over the private network only.
+	@internal path /api/auth/jwks
+	respond @internal 404
+
+	# Cap request bodies (document uploads) so one request cannot exhaust memory/disk.
+	request_body {
+		max_size 100MB
+	}
+
+	header {
+		-Server
+	}
+
+	reverse_proxy web:3000
+}

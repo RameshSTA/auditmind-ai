@@ -145,7 +145,10 @@ async def two_engagements_with_investigations(
     async with admin_engine.begin() as conn:
         await conn.execute(text("DELETE FROM investigations.investigation_items"))
         await conn.execute(text("DELETE FROM investigations.investigations"))
-        await conn.execute(text("DELETE FROM risk.transactions"))
+        await conn.execute(text("TRUNCATE risk.transactions CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :b)"),

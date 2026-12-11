@@ -42,10 +42,12 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
         "tenant": str(uuid.uuid4()),
         "engagement": str(uuid.uuid4()),
         "member_user": str(uuid.uuid4()),
+        "reviewer_user": str(uuid.uuid4()),
     }
     suffix = uuid.uuid4().hex[:8]
     member_entra_oid = f"entra-audit-member-{suffix}"
     outsider_entra_oid = f"entra-audit-outsider-{suffix}"
+    reviewer_entra_oid = f"entra-audit-reviewer-{suffix}"
 
     async with admin_engine.begin() as conn:
         await conn.execute(
@@ -70,16 +72,31 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
                 "email": f"m-{suffix}@example.com",
             },
         )
+        # A second Auditor: a finding's author cannot confirm it (four-eyes), so the confirm
+        # step in these tests is performed by this reviewer.
         await conn.execute(
             text(
-                "INSERT INTO identity.engagement_members (engagement_id, user_id, role) "
-                "VALUES (:engagement_id, :user_id, 'Auditor')"
+                "INSERT INTO identity.users (id, entra_object_id, display_name, email) "
+                "VALUES (:id, :entra_oid, 'Reviewer', :email)"
             ),
-            {"engagement_id": ids["engagement"], "user_id": ids["member_user"]},
+            {
+                "id": ids["reviewer_user"],
+                "entra_oid": reviewer_entra_oid,
+                "email": f"r-{suffix}@example.com",
+            },
         )
+        for member in ("member_user", "reviewer_user"):
+            await conn.execute(
+                text(
+                    "INSERT INTO identity.engagement_members (engagement_id, user_id, role) "
+                    "VALUES (:engagement_id, :user_id, 'Auditor')"
+                ),
+                {"engagement_id": ids["engagement"], "user_id": ids[member]},
+            )
 
     ids["member_entra_oid"] = member_entra_oid
     ids["outsider_entra_oid"] = outsider_entra_oid
+    ids["reviewer_entra_oid"] = reviewer_entra_oid
     yield ids
 
     async with admin_engine.begin() as conn:
@@ -88,10 +105,13 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
         await conn.execute(text("DELETE FROM reporting.reports"))
         await conn.execute(text("DELETE FROM reporting.finding_evidence"))
         await conn.execute(text("DELETE FROM reporting.findings"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
-            text("DELETE FROM identity.users WHERE entra_object_id IN (:a, :b)"),
-            {"a": member_entra_oid, "b": outsider_entra_oid},
+            text("DELETE FROM identity.users WHERE entra_object_id IN (:a, :b, :c)"),
+            {"a": member_entra_oid, "b": outsider_entra_oid, "c": reviewer_entra_oid},
         )
         await conn.execute(
             text("DELETE FROM identity.engagements WHERE id = :id"), {"id": ids["engagement"]}
@@ -158,8 +178,12 @@ def test_confirming_a_finding_produces_a_readable_audit_event(
         json={"title": "t", "description": "d", "severity": "medium"},
     ).json()
 
+    reviewer_token = make_token(
+        rsa_keypair, subject=seeded_engagement["reviewer_entra_oid"], roles=["Auditor"]
+    )
     client.post(
-        f"/v1/engagements/{engagement_id}/findings/{finding['id']}/confirm", headers=headers
+        f"/v1/engagements/{engagement_id}/findings/{finding['id']}/confirm",
+        headers={"Authorization": f"Bearer {reviewer_token}"},
     )
     response = client.get(f"/v1/engagements/{engagement_id}/audit-events", headers=headers)
 

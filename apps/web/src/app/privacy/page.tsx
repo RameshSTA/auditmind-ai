@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 /**
- * Privacy Notice — a plain-language summary of how AuditMind AI handles data.
+ * Privacy Notice — a plain-language summary of how Evidline handles data.
  * Every statement here describes behaviour that is true of this codebase:
  * engagement-scoped row-level security, no training on customer data, PII
  * redaction before LLM calls, human sign-off. It is a product summary, not
@@ -10,7 +10,7 @@ import Link from "next/link";
 export default function PrivacyPage() {
   return (
     <div className="mx-auto max-w-3xl">
-      <p className="kicker">AuditMind AI</p>
+      <p className="kicker">Evidline</p>
       <h1 className="mt-1 mb-1">Privacy Notice</h1>
       <p className="lede mb-6">Last updated 3 December 2026. This is a plain-language summary of
         how this product handles your data — not legal advice.</p>
@@ -51,7 +51,7 @@ export default function PrivacyPage() {
           <h2 className="text-lg">Automated decisions</h2>
           <p className="muted mt-1">
             From 10 December 2026 the Privacy Act requires us to disclose the automated decisions
-            this product makes. AuditMind AI scores and flags transactions, drafts findings from
+            this product makes. Evidline scores and flags transactions, drafts findings from
             flagged items, prescreens uploaded evidence, and answers questions from your documents
             — using names, email addresses and ledger identifiers, with tax file numbers and BSB
             numbers redacted before anything reaches a language model. No flag is final without a
@@ -62,7 +62,7 @@ export default function PrivacyPage() {
         </section>
         <p className="muted">
           Questions about this notice? Contact your engagement administrator, or{" "}
-          <Link href="/">return to AuditMind AI</Link>.
+          <Link href="/">return to Evidline</Link>.
         </p>
       </div>
     </div>

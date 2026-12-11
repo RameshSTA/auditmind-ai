@@ -80,10 +80,10 @@ describe("landing hero + Meridian story", () => {
     expect(html).toContain("of transactions tested — not a sample");
     expect(html).toContain("$2,321.70");
     expect(html).toContain("sample would have missed");
-    // Unit tests passing across API (978) + agent (459) + web (190) at
+    // Unit tests passing across API (1134) + agent (493) + web (207) at
     // the last verified run. If a suite grows, this number must be
     // re-counted — that is the point of the assertion.
-    expect(html).toContain("1,631");
+    expect(html).toContain("1,834");
     expect(html).toContain("unit tests passing");
   });
 });

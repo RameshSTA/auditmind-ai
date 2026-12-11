@@ -52,6 +52,7 @@ def _roster_entry_response(entry: EngagementRosterEntry) -> dict[str, object]:
 async def register(
     body: RegisterRequest,
     identity_service: IdentityService = Depends(get_identity_service),
+    settings: Settings = Depends(get_settings),
 ) -> AuthIdentityResponse:
     """Self-service signup: creates a real account (``identity.users`` + a bcrypt-hashed
     ``identity.credentials`` row) and auto-joins the demo engagement with the chosen role.
@@ -60,7 +61,11 @@ async def register(
     point that creates the identity a later request would authenticate as. The caller (the
     Next.js BFF) uses the returned ``subject`` to mint this identity's own session token,
     exactly as it would for a validated Entra identity; this API never mints tokens itself.
+
+    Closed with 403 when ``AUDITMIND_SELF_SIGNUP_ENABLED=false`` (private deployments).
     """
+    if not settings.self_signup_enabled:
+        raise AuthorizationError("Self-service signup is disabled on this deployment.")
     user, membership = await identity_service.register(
         email=body.email,
         password=body.password,

@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=AuditMind%20AI&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Enterprise%20Agentic-AI%20Audit%20Intelligence%20Platform&descAlignY=60&descSize=18&descColor=cccccc" width="100%"/>
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=Evidline&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Enterprise%20Agentic-AI%20Audit%20Intelligence%20Platform&descAlignY=60&descSize=18&descColor=cccccc" width="100%"/>
 </div>
 
 <div align="center">

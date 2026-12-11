@@ -10,7 +10,8 @@
  * No browser code imports this module — "auth is invisible to the frontend" made structural: a
  * React component literally cannot reach the token or the API host.
  */
-import { mintDevToken, type DevPersona } from "@/server/dev-auth";
+import { mintAccessToken } from "@/server/access-token";
+import type { DevPersona } from "@/server/dev-auth";
 
 const API_BASE_URL = process.env.AUDITMIND_API_BASE_URL ?? "http://localhost:8000";
 
@@ -53,7 +54,7 @@ export async function apiFetch<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const token = await mintDevToken(persona);
+  const token = await mintAccessToken(persona);
   const url = new URL(path, API_BASE_URL);
   if (options.searchParams) {
     for (const [key, value] of Object.entries(options.searchParams)) {
@@ -101,7 +102,7 @@ export async function apiFetch<T>(
  * calls this streams `.body`/headers straight through rather than buffering into a JS string.
  */
 export async function apiFetchBinary(persona: DevPersona, path: string): Promise<Response> {
-  const token = await mintDevToken(persona);
+  const token = await mintAccessToken(persona);
   const url = new URL(path, API_BASE_URL);
   const response = await fetch(url, {
     headers: { authorization: `Bearer ${token}` },

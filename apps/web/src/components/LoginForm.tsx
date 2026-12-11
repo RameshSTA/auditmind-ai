@@ -152,6 +152,11 @@ function SsoButtons() {
 function PasskeySignInButton({ email }: { email: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // WebAuthn support is a browser fact the server cannot know. Deciding it during render made the
+  // server HTML (no button) differ from the first client render (button) — a hydration mismatch —
+  // so it is resolved after mount instead.
+  const [supported, setSupported] = useState(false);
+  useEffect(() => setSupported(isWebAuthnAvailable()), []);
 
   async function signInWithPasskey() {
     setError(null);
@@ -176,7 +181,7 @@ function PasskeySignInButton({ email }: { email: string }) {
     }
   }
 
-  if (!isWebAuthnAvailable()) return null;
+  if (!supported) return null;
   return (
     <div className="grid gap-1.5">
       <button
@@ -459,7 +464,7 @@ function SignInCard({ onSwitchToCreate }: { onSwitchToCreate: () => void }) {
       </div>
 
       <p className="muted mt-5 text-center text-xs">
-        New to AuditMind?{" "}
+        New to Evidline?{" "}
         <button type="button" className="underline" onClick={onSwitchToCreate}>
           Create an account
         </button>

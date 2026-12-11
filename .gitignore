@@ -32,8 +32,13 @@ Thumbs.db
 .docker-*.log
 
 # Test/coverage artifacts and stray build downloads
-.coverage
+.coverage*
 .coverage.*
 htmlcov/
 apps/api/uv-*.whl
 *.tar.gz
+
+# Production secrets and backups — never commit
+.env.prod
+.env
+backups/

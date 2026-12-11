@@ -33,7 +33,7 @@ export function ConstitutionPanel({
       {data ? (
         <>
           <p className="lede mt-1">
-            The principles every AuditMind AI investigation is held to —
+            The principles every Evidline investigation is held to —
             version {data.version}. Enforced in the system prompt, by the
             citation judge, by deterministic hooks, and by human sign-off.
           </p>

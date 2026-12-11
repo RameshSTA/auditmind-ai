@@ -20,7 +20,7 @@ dependencies = [
     "sqlalchemy[asyncio]>=2.0,<2.1",
     "asyncpg>=0.30,<0.31",
     "alembic>=1.13,<1.14",
-    "pypdf>=5.0,<6.0",
+    "pypdf>=6.21.4,<7.0",
     # CSV/Excel transaction import (Phase 1, item 9): openpyxl reads .xlsx files.
     "openpyxl>=3.1,<4.0",
     # Scanned-PDF OCR (Phase 6): pypdfium2 renders pages to images, pytesseract

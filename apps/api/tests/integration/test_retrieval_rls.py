@@ -144,8 +144,10 @@ async def two_engagements_with_embeddings(
 
     async with admin_engine.begin() as conn:
         await conn.execute(text("DELETE FROM retrieval.chunk_embeddings"))
-        await conn.execute(text("DELETE FROM ingestion.chunks"))
-        await conn.execute(text("DELETE FROM ingestion.documents"))
+        await conn.execute(text("TRUNCATE ingestion.chunks, ingestion.documents CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :b)"),

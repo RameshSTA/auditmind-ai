@@ -26,6 +26,7 @@ Usage:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import time
 from datetime import UTC, datetime, timedelta
@@ -37,6 +38,8 @@ from jose import jwt
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_DATA_DIR = REPO_ROOT / "sample-data"
 API_BASE_URL = "http://localhost:8000"
+# Where apps/web serves the dev-auth JWKS (3100 matches docker-compose.dev-auth.yml and run.sh).
+WEB_BASE_URL = os.environ.get("AUDITMIND_WEB_URL", "http://localhost:3100")
 ENGAGEMENT_ID = "00000000-0000-0000-0000-0000000000e1"
 
 # The same throwaway dev signing key apps/web/src/server/dev-auth.ts uses, so tokens minted here
@@ -77,7 +80,9 @@ DEV_TENANT = "auditmind-dev-tenant"
 DEV_AUDITOR_SUBJECT = "dev-auditor"
 
 
-def mint_dev_token(subject: str = DEV_AUDITOR_SUBJECT, roles: list[str] | None = None) -> str:
+def mint_dev_token(
+    subject: str = DEV_AUDITOR_SUBJECT, roles: list[str] | None = None
+) -> str:
     """Mints an RS256 bearer token equivalent to apps/web's mintDevToken(), for the same
     persona a browser session would use, so this script hits the exact same authorization
     checks a real user does."""
@@ -91,7 +96,9 @@ def mint_dev_token(subject: str = DEV_AUDITOR_SUBJECT, roles: list[str] | None =
         "roles": roles or ["Auditor"],
         "tid": DEV_TENANT,
     }
-    return jwt.encode(claims, DEV_PRIVATE_KEY_PKCS8, algorithm="RS256", headers={"kid": DEV_KID})
+    return jwt.encode(
+        claims, DEV_PRIVATE_KEY_PKCS8, algorithm="RS256", headers={"kid": DEV_KID}
+    )
 
 
 def check_prerequisites(client: httpx.Client) -> None:
@@ -105,7 +112,7 @@ def check_prerequisites(client: httpx.Client) -> None:
             "postgres neo4j migrate api"
         )
     try:
-        jwks_response = httpx.get("http://localhost:3000/api/dev-auth/jwks.json", timeout=5)
+        jwks_response = httpx.get(f"{WEB_BASE_URL}/api/dev-auth/jwks.json", timeout=5)
         jwks_response.raise_for_status()
     except httpx.HTTPError as exc:
         sys.exit(
@@ -141,7 +148,9 @@ def upload_documents(client: httpx.Client, headers: dict[str, str]) -> dict[str,
         document = response.json()
         document_ids[path.name] = document["id"]
         if document.get("duplicate_of"):
-            print(f"  {path.name}: already present (duplicate of {document['duplicate_of']})")
+            print(
+                f"  {path.name}: already present (duplicate of {document['duplicate_of']})"
+            )
             continue
         job_response = client.post(
             f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/documents/{document['id']}/embeddings/jobs",
@@ -201,12 +210,18 @@ def run_analysis_pipeline(client: httpx.Client, headers: dict[str, str]) -> None
     # *confirmed* findings, and nothing is confirmed yet at this point. The report is
     # generated at the end of main(), after confirm_sample_finding() below.
     steps = [
-        ("Vendor resolution", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/knowledge-graph/resolve"),
+        (
+            "Vendor resolution",
+            "POST",
+            f"/v1/engagements/{ENGAGEMENT_ID}/knowledge-graph/resolve",
+        ),
         ("Anomaly scan", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/risk/scan"),
         ("Risk scoring", "POST", f"/v1/engagements/{ENGAGEMENT_ID}/risk/score"),
     ]
     for label, method, path in steps:
-        response = client.request(method, f"{API_BASE_URL}{path}", headers=headers, timeout=60)
+        response = client.request(
+            method, f"{API_BASE_URL}{path}", headers=headers, timeout=60
+        )
         response.raise_for_status()
         print(f"  {label}: {response.status_code} {response.json()}")
 
@@ -267,12 +282,21 @@ def confirm_sample_finding(client: httpx.Client, headers: dict[str, str]) -> Non
             timeout=30,
         )
         evidence.raise_for_status()
-        print(f"  Finding {finding_id}: evidence cited from chunk {chunk['chunk_id'][:8]}…")
+        print(
+            f"  Finding {finding_id}: evidence cited from chunk {chunk['chunk_id'][:8]}…"
+        )
     else:
-        print("  Hybrid search returned no chunk — finding confirmed without a citation.")
+        print(
+            "  Hybrid search returned no chunk — finding confirmed without a citation."
+        )
+    # Four-eyes: a finding's author cannot confirm it, so a second persona (the Fraud Analyst)
+    # signs it off.
+    reviewer = {
+        "Authorization": f"Bearer {mint_dev_token('dev-fraud-analyst', ['FraudAnalyst'])}"
+    }
     confirmed = client.post(
         f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/findings/{finding_id}/confirm",
-        headers=headers,
+        headers=reviewer,
         timeout=30,
     )
     confirmed.raise_for_status()
@@ -285,6 +309,12 @@ def generate_report(client: httpx.Client, headers: dict[str, str]) -> None:
         headers=headers,
         timeout=60,
     )
+    if response.status_code == 409:
+        # Unsigned draft findings block report generation by design (human sign-off first).
+        print(
+            f"  Report not generated: {response.json().get('detail', 'unsigned findings remain')}"
+        )
+        return
     response.raise_for_status()
     report = response.json()
     print(
@@ -311,7 +341,9 @@ def main() -> None:
         time.sleep(1)
         run_analysis_pipeline(client, headers)
 
-        print("Confirming one sample finding from the scan, then generating the report...")
+        print(
+            "Confirming one sample finding from the scan, then generating the report..."
+        )
         confirm_sample_finding(client, headers)
         generate_report(client, headers)
 

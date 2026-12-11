@@ -1,5 +1,5 @@
 /**
- * AuditMind footer — "Follow us" row, link columns, and a bottom wordmark bar.
+ * Evidline footer — "Follow us" row, link columns, and a bottom wordmark bar.
  * Only LinkedIn and GitHub link to Ramesh's real profiles; X / YouTube / Instagram
  * are shown as plain text, not fake links to accounts that don't exist.
  */
@@ -61,7 +61,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
   {
     heading: "About",
     links: [
-      { label: "AuditMind AI", href: "/" },
+      { label: "Evidline", href: "/" },
       { label: "Sign in", href: "/login" },
       { label: "Create account", href: "/login?intent=create" },
       { label: "Built by Ramesh Shrestha", href: "https://github.com/RameshSTA" },
@@ -116,10 +116,10 @@ export function Footer() {
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6">
           <span className="text-lg font-medium tracking-tight text-ink">
-            AuditMind <span className="text-brand">AI</span>
+            Evidline
           </span>
           <span className="text-sm text-ink-muted">
-            © 2026 AuditMind AI · Built by Ramesh Shrestha · Every finding traceable to source
+            © 2026 Evidline · Built by Ramesh Shrestha · Every finding traceable to source
             evidence, signed off by a human.
           </span>
         </div>

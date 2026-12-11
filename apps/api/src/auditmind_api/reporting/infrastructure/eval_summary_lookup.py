@@ -17,12 +17,21 @@ from typing import Any
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auditmind_api.shared.optional_schema import read_if_schema_present
+
 
 class PostgresEvalSummaryLookup:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
     async def get_latest_eval_summary(self, engagement_id: str) -> dict[str, Any] | None:
+        # The agent schema belongs to a separate deployable and may be absent; that must read as
+        # "no standing eval yet", never abort the report-generation transaction.
+        return await read_if_schema_present(
+            self._session, lambda: self._read(engagement_id), default=None
+        )
+
+    async def _read(self, engagement_id: str) -> dict[str, Any] | None:
         result = await self._session.execute(
             text(
                 """

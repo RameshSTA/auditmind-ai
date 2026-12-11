@@ -86,6 +86,12 @@ class JWKSClient:
             self._cached_at = time.monotonic()
 
 
+# Asymmetric algorithms only. Pinning this allowlist (rather than trusting whatever a JWKS entry
+# advertises) closes the algorithm-confusion class of attack — e.g. an HS256 token "signed" with
+# the provider's public key (python-jose PYSEC-2026-4298) — even if a key's metadata were wrong.
+ALLOWED_SIGNING_ALGORITHMS = frozenset({"RS256", "RS384", "RS512", "ES256", "ES384", "ES512"})
+
+
 def decode_and_validate_token(
     token: str,
     signing_key: dict[str, Any],
@@ -99,11 +105,14 @@ def decode_and_validate_token(
     This function has no I/O — it is pure validation logic given a token and an already-fetched
     key, which is what makes it directly unit-testable without a network call or a running app.
     """
+    algorithm = signing_key.get("alg", "RS256")
+    if algorithm not in ALLOWED_SIGNING_ALGORITHMS:
+        raise AuthenticationError("Access token signing algorithm is not permitted.")
     try:
         claims: dict[str, Any] = jwt.decode(
             token,
             jwk.construct(signing_key),
-            algorithms=[signing_key.get("alg", "RS256")],
+            algorithms=[algorithm],
             audience=audience,
             issuer=issuer,
             options={"leeway": leeway_seconds},

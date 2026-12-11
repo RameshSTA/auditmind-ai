@@ -111,6 +111,9 @@ async def seeded_member(admin_engine: AsyncEngine) -> AsyncIterator[dict[str, st
     yield ids
 
     async with admin_engine.begin() as conn:
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE entra_object_id IN (:a, :b, :c)"),
@@ -432,11 +435,11 @@ def test_a_freshly_registered_user_can_use_their_token_end_to_end(
             "email": email,
             "password": "correct-horse-battery",
             "display_name": "End To End",
-            "role": "CAE",
+            "role": "Auditor",
         },
     )
     subject = register_response.json()["subject"]
-    token = make_token(rsa_keypair, subject=subject, roles=["CAE"])
+    token = make_token(rsa_keypair, subject=subject, roles=["Auditor"])
 
     response = signup_client.get("/v1/me/engagements", headers={"Authorization": f"Bearer {token}"})
 
@@ -444,4 +447,4 @@ def test_a_freshly_registered_user_can_use_their_token_end_to_end(
     body = response.json()
     assert len(body) == 1
     assert body[0]["engagement_id"] == signup_engagement
-    assert body[0]["role"] == "CAE"
+    assert body[0]["role"] == "Auditor"

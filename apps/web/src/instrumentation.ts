@@ -8,6 +8,12 @@
  */
 import { assertDevAuthAllowedHere } from "@/server/dev-auth";
 
-export function register(): void {
+export async function register(): Promise<void> {
   assertDevAuthAllowedHere(process.env.AUDITMIND_DEV_AUTH, process.env.NODE_ENV);
+  // Production must boot with a signing key and a strong session secret, or not at all. Loaded
+  // lazily and only on the Node runtime: it uses node:crypto, which the edge bundle does not have.
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    const { assertProductionAuthConfigured } = await import("@/server/access-token");
+    await assertProductionAuthConfigured(process.env);
+  }
 }

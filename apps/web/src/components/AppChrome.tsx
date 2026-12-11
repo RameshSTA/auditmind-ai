@@ -30,7 +30,7 @@ import type { DevPersona } from "@/server/dev-auth";
  *
  * Top bar (40px, white, hairline bottom border): sidebar toggle (hamburger
  * on phone, collapse chevron on desktop), the rising-chevrons logo with the
- * lowercase "auditmind" wordmark (home when signed out, the engagements
+ * lowercase "Evidline" wordmark (home when signed out, the engagements
  * list when signed in), the command-palette search trigger in the centre,
  * then the Ray toggle on legacy engagement pages and the avatar menu.
  * On phone the header collapses to hamburger + logo + search icon + avatar.
@@ -204,7 +204,7 @@ export function AppChrome({
               </button>
             </>
           ) : null}
-          <Link href={persona ? "/engagements" : "/"} aria-label="AuditMind AI home">
+          <Link href={persona ? "/engagements" : "/"} aria-label="Evidline home">
             <Logo />
           </Link>
           {persona ? <CommandPalette /> : null}

@@ -116,6 +116,9 @@ async def two_users_two_engagements(
     yield ids
 
     async with admin_engine.begin() as conn:
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :b)"),
@@ -248,6 +251,9 @@ async def two_users_same_engagement(
     yield ids
 
     async with admin_engine.begin() as conn:
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :c)"),

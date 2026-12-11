@@ -87,7 +87,10 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
     async with admin_engine.begin() as conn:
         await conn.execute(text("DELETE FROM kg.entity_resolution_map"))
         await conn.execute(text("DELETE FROM kg.entity_candidates"))
-        await conn.execute(text("DELETE FROM risk.transactions"))
+        await conn.execute(text("TRUNCATE risk.transactions CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE entra_object_id = :oid"),

@@ -8,7 +8,8 @@
  * Reuses the same dev bearer token apps/api accepts: agent-orchestrator validates against the
  * identical platform-wide Entra tenant (see server/dev-auth.ts's header), so one mint serves both.
  */
-import { mintDevToken, type DevPersona } from "@/server/dev-auth";
+import { mintAccessToken } from "@/server/access-token";
+import type { DevPersona } from "@/server/dev-auth";
 import { ApiError, type ProblemDetail } from "@/server/api-client";
 
 const AGENT_API_BASE_URL = process.env.AUDITMIND_AGENT_API_BASE_URL ?? "http://localhost:8001";
@@ -23,7 +24,7 @@ export async function agentApiFetch<T>(
   path: string,
   options: AgentApiRequestOptions = {},
 ): Promise<T> {
-  const token = await mintDevToken(persona);
+  const token = await mintAccessToken(persona);
   const url = new URL(path, AGENT_API_BASE_URL);
 
   const headers: Record<string, string> = { authorization: `Bearer ${token}` };

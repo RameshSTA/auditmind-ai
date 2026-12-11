@@ -116,6 +116,9 @@ async def two_engagements_with_events(admin_engine: AsyncEngine) -> AsyncIterato
 
     async with admin_engine.begin() as conn:
         await conn.execute(text("DELETE FROM audit_trail.events"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :b)"),

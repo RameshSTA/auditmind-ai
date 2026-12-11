@@ -140,3 +140,20 @@ def test_leeway_permits_a_recently_expired_token_within_tolerance(rsa_keypair: K
     )
 
     assert claims["sub"] == "user-1"
+
+
+@pytest.mark.parametrize("alg", ["HS256", "HS512", "none", "PS256"])
+def test_symmetric_or_unknown_key_algorithms_are_refused(
+    rsa_keypair: KeyMaterial, alg: str
+) -> None:
+    """Algorithm-confusion guard: a JWKS entry advertising a non-allowlisted algorithm (notably
+    HS*, which would let anyone holding the public key forge tokens) is rejected before decoding."""
+    token = make_token(rsa_keypair)
+    with pytest.raises(AuthenticationError, match="not permitted"):
+        decode_and_validate_token(
+            token,
+            {**rsa_keypair.jwk_dict, "alg": alg},
+            audience=TEST_AUDIENCE,
+            issuer=TEST_ISSUER,
+            leeway_seconds=0,
+        )
