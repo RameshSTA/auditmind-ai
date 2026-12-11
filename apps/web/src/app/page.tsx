@@ -169,96 +169,84 @@ export default async function LandingPage() {
   if (persona) redirect("/engagements");
 
   return (
-    <div className="lp mx-auto max-w-6xl">
+    <div className="lp2">
       {/* ───────── Hero ───────── */}
-      <section className="lp-hero">
-        <div className="lp-aurora" aria-hidden="true">
-          <span className="lp-blob lp-blob-a" />
-          <span className="lp-blob lp-blob-b" />
-          <span className="lp-blob lp-blob-c" />
-        </div>
-        <div className="lp-grid" aria-hidden="true" />
+      <section className="lp2-bleed lp2-hero">
+        <div className="lp2-wrap lp2-hero-grid">
+          <div>
+            <p className="lp2-pill fade-in-up" style={{ "--stagger": "0ms" } as React.CSSProperties}>
+              <span className="lp2-dot" aria-hidden="true" />
+              {LANDING_HERO.pill}
+            </p>
+            <h1
+              className="lp2-h1 fade-in-up"
+              style={{ "--stagger": "70ms" } as React.CSSProperties}
+            >
+              Every transaction tested.
+              <br />
+              <span>Every finding cited.</span>
+            </h1>
+            <p className="lp2-lede fade-in-up" style={{ "--stagger": "140ms" } as React.CSSProperties}>
+              {LANDING_HERO.lede}
+            </p>
+            <div
+              className="lp2-cta-row fade-in-up"
+              style={{ "--stagger": "210ms" } as React.CSSProperties}
+            >
+              <Link href="/login?intent=create" className="lp2-btn lp2-btn-dark">
+                Create account
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <Link href="/login" className="lp2-btn lp2-btn-line">
+                Sign in
+              </Link>
+            </div>
+          </div>
 
-        <div className="lp-hero-copy">
-          <p className="lp-pill fade-in-up" style={{ "--stagger": "0ms" } as React.CSSProperties}>
-            <span className="lp-pill-dot" aria-hidden="true" />
-            {LANDING_HERO.pill}
-          </p>
-          <h1
-            className="fade-in-up mt-6 text-4xl font-semibold leading-[1.05] tracking-tight text-white sm:text-6xl lg:text-7xl"
-            style={{ "--stagger": "80ms" } as React.CSSProperties}
-          >
-            Every transaction tested.
-            <br />
-            <span className="lp-gradient-text">Every finding cited.</span>
-          </h1>
-          <p
-            className="fade-in-up mx-auto mt-6 max-w-[60ch] text-base leading-relaxed text-slate-300 sm:text-lg"
-            style={{ "--stagger": "160ms" } as React.CSSProperties}
-          >
-            {LANDING_HERO.lede}
-          </p>
           <div
-            className="fade-in-up mt-9 flex flex-wrap items-center justify-center gap-3"
-            style={{ "--stagger": "240ms" } as React.CSSProperties}
+            className="lp2-product fade-in-up"
+            style={{ "--stagger": "260ms" } as React.CSSProperties}
+            role="img"
+            aria-label={`Preview of a finding: duplicate payment to ${MERIDIAN_STORY.vendor}, ${MERIDIAN_STORY.amount}, cited to two invoices and awaiting human sign-off`}
           >
-            <Link href="/login?intent=create" className="lp-btn lp-btn-solid">
-              Create account
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-            <Link href="/login" className="lp-btn lp-btn-ghost">
-              Sign in
-            </Link>
-          </div>
-        </div>
-
-        {/* Product preview — the Meridian finding as the product shows it. */}
-        <div
-          className="lp-window fade-in-up"
-          style={{ "--stagger": "340ms" } as React.CSSProperties}
-          role="img"
-          aria-label={`Preview of a finding: duplicate payment to ${MERIDIAN_STORY.vendor}, ${MERIDIAN_STORY.amount}, cited to two invoices and awaiting human sign-off`}
-        >
-          <div className="lp-window-bar" aria-hidden="true">
-            <i /> <i /> <i />
-            <span>Findings · Meridian Logistics</span>
-          </div>
-          <div className="lp-window-body" aria-hidden="true">
-            <div className="lp-finding">
-              <div className="lp-finding-head">
-                <span className="lp-chip lp-chip-high">High</span>
-                <span className="lp-finding-title">Duplicate payment — {MERIDIAN_STORY.vendor}</span>
-                <span className="lp-amount">{MERIDIAN_STORY.amount}</span>
+            <div className="lp2-product-bar" aria-hidden="true">
+              <i /> <i /> <i />
+              <span>Findings · {MERIDIAN_STORY.vendor}</span>
+            </div>
+            <div className="lp2-product-body" aria-hidden="true">
+              <div className="lp2-row-head">
+                <span className="lp2-chip lp2-chip-high">High</span>
+                <span className="lp2-row-title">Duplicate payment</span>
+                <span className="lp2-amount">{MERIDIAN_STORY.amount}</span>
               </div>
-              <p className="lp-finding-text">
+              <p className="lp2-row-text">
                 The same shipment was invoiced twice, {MERIDIAN_STORY.gapDays}. Flagged by the
                 duplicate-payment rule and confirmed against the vendor graph.
               </p>
-              <div className="lp-cites">
-                <span className="lp-cite">
+              <div className="lp2-cites">
+                <span className="lp2-cite">
                   <FileCheck2 size={13} /> {MERIDIAN_STORY.firstInvoice}
                 </span>
-                <span className="lp-cite">
+                <span className="lp2-cite">
                   <FileCheck2 size={13} /> {MERIDIAN_STORY.secondInvoice}
                 </span>
-                <span className="lp-cite lp-cite-rule">
+                <span className="lp2-cite lp2-cite-rule">
                   <ScanSearch size={13} /> Duplicate rule
                 </span>
               </div>
-              <div className="lp-steps">
-                <div className="lp-step lp-step-done">
+              <div className="lp2-steps">
+                <span className="lp2-step lp2-step-done">
                   <Check size={12} /> Detected
-                </div>
-                <div className="lp-step-line" />
-                <div className="lp-step lp-step-done">
+                </span>
+                <span className="lp2-step-line" />
+                <span className="lp2-step lp2-step-done">
                   <Check size={12} /> Cited
-                </div>
-                <div className="lp-step-line" />
-                <div className="lp-step lp-step-wait">
-                  <span className="lp-step-pulse" /> Awaiting human sign-off
-                </div>
+                </span>
+                <span className="lp2-step-line" />
+                <span className="lp2-step lp2-step-wait">
+                  <span className="lp2-step-pulse" /> Awaiting sign-off
+                </span>
               </div>
-              <span className="lp-scan" />
             </div>
           </div>
         </div>
@@ -266,207 +254,262 @@ export default async function LandingPage() {
 
       {/* ───────── Numbers ───────── */}
       <Reveal>
-        <section aria-label="Evidline in numbers" className="mt-14">
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            {LANDING_STATS.map((s) => (
-              <div key={s.label} className="lp-stat">
-                <div className="stat-value text-4xl font-semibold tracking-tight text-ink sm:text-5xl">
-                  <StatCounter
-                    value={s.value}
-                    fractionDigits={s.fractionDigits}
-                    prefix={"prefix" in s ? s.prefix : ""}
-                    suffix={"suffix" in s ? s.suffix : ""}
-                    label={s.label}
-                  />
-                </div>
-                <p className="muted mx-auto mt-2 max-w-[28ch]">{s.label}</p>
+        <section aria-label="Evidline in numbers" className="lp2-wrap lp2-stats">
+          {LANDING_STATS.map((s) => (
+            <div key={s.label} className="lp2-stat">
+              <div className="lp2-stat-num">
+                <StatCounter
+                  value={s.value}
+                  fractionDigits={s.fractionDigits}
+                  prefix={"prefix" in s ? s.prefix : ""}
+                  suffix={"suffix" in s ? s.suffix : ""}
+                  label={s.label}
+                />
               </div>
-            ))}
-          </div>
+              <p>{s.label}</p>
+            </div>
+          ))}
         </section>
       </Reveal>
 
-      {/* ───────── Capabilities ───────── */}
-      <Reveal>
-        <section className="mt-24">
-          <p className="lp-eyebrow">Capabilities</p>
-          <h2 className="lp-h2">What Evidline can do</h2>
-          <p className="lede mt-3 max-w-[60ch]">
-            Six capabilities, one engagement — built so AI can propose, retrieve, and draft, but
-            never publish a finding on its own.
-          </p>
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {CAPABILITIES.map((c, i) => {
-              const Icon = CAPABILITY_ICONS[i] ?? Sparkles;
-              return (
-                <div key={c.title} className="lp-card">
-                  <span className="lp-icon">
+      {/* ───────── Product: three alternating feature rows ───────── */}
+      <section id="product" className="lp2-wrap lp2-section">
+        <p className="lp2-eyebrow">Product</p>
+        <h2 className="lp2-h2">What Evidline can do</h2>
+        <p className="lp2-sub">
+          Six capabilities, one engagement — built so AI can propose, retrieve, and draft, but
+          never publish a finding on its own.
+        </p>
+
+        <Reveal>
+          <div className="lp2-feature">
+            <div>
+              <h3>Full-population testing</h3>
+              <p>{CAPABILITIES[0]?.body}</p>
+            </div>
+            <div className="lp2-visual" aria-hidden="true">
+              {["Benford's law", "Duplicate payments", "Split transactions", "Round-dollar amounts"].map(
+                (t, i) => (
+                  <div key={t} className="lp2-test">
+                    <span>{t}</span>
+                    <span className="lp2-bar">
+                      <i style={{ width: `${[72, 100, 58, 84][i]}%` }} />
+                    </span>
+                    <Check size={14} />
+                  </div>
+                ),
+              )}
+            </div>
+          </div>
+        </Reveal>
+        <Reveal>
+          <div className="lp2-feature lp2-feature-flip">
+            <div>
+              <h3>Evidence-cited findings</h3>
+              <p>{CAPABILITIES[5]?.body}</p>
+            </div>
+            <div className="lp2-visual" aria-hidden="true">
+              <div className="lp2-quote">
+                “Invoice {MERIDIAN_STORY.secondInvoice} repeats {MERIDIAN_STORY.firstInvoice} for the
+                same shipment.”
+              </div>
+              <div className="lp2-cites">
+                <span className="lp2-cite">
+                  <FileCheck2 size={13} /> {MERIDIAN_STORY.firstInvoice}
+                </span>
+                <span className="lp2-cite">
+                  <FileCheck2 size={13} /> {MERIDIAN_STORY.secondInvoice}
+                </span>
+              </div>
+            </div>
+          </div>
+        </Reveal>
+        <Reveal>
+          <div className="lp2-feature">
+            <div>
+              <h3>Human sign-off, always</h3>
+              <p>{CAPABILITIES[4]?.body}</p>
+            </div>
+            <div className="lp2-visual" aria-hidden="true">
+              {[
+                ["Ray drafts the finding", true],
+                ["Second auditor reviews", true],
+                ["Confirmed and signed", false],
+              ].map(([label, done]) => (
+                <div key={String(label)} className="lp2-approve">
+                  <span className={done ? "lp2-tick" : "lp2-tick lp2-tick-wait"}>
+                    {done ? <Check size={13} /> : null}
+                  </span>
+                  {label}
+                </div>
+              ))}
+            </div>
+          </div>
+        </Reveal>
+
+        <Reveal>
+          <div className="lp2-grid3">
+            {[0, 1, 2, 3].map((i) => {
+              const c = CAPABILITIES[[1, 2, 3, 0][i] as number];
+              const Icon = CAPABILITY_ICONS[[1, 2, 3, 0][i] as number] ?? Sparkles;
+              return c ? (
+                <div key={c.title} className="lp2-card">
+                  <span className="lp2-icon">
                     <Icon size={20} aria-hidden="true" />
                   </span>
-                  <div className="mt-4 text-lg font-semibold text-ink">{c.title}</div>
-                  <p className="muted mt-2">{c.body}</p>
+                  <h3>{c.title}</h3>
+                  <p>{c.body}</p>
                 </div>
-              );
+              ) : null;
             })}
           </div>
-        </section>
-      </Reveal>
+        </Reveal>
+      </section>
 
-      {/* ───────── Workspaces ───────── */}
+      {/* ───────── Workspace tiles ───────── */}
       <Reveal>
-        <section aria-label="Workspaces" className="mt-24">
-          <p className="lp-eyebrow">The workspace</p>
-          <h2 className="lp-h2">Inside your workspace</h2>
-          <p className="lede mt-3">Sign in to open these surfaces in your engagement.</p>
-          <div className="mt-8 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        <section aria-label="Workspaces" className="lp2-wrap lp2-section">
+          <p className="lp2-eyebrow">The workspace</p>
+          <h2 className="lp2-h2">Inside your workspace</h2>
+          <p className="lp2-sub">Sign in to open these surfaces in your engagement.</p>
+          <div className="lp2-tiles">
             {SHOWCASE.map((c) => (
-              <Link key={c.title} href={c.href} className="lp-tile">
-                <div className="font-semibold text-ink">{c.title}</div>
-                <p className="muted mt-1.5">{c.body}</p>
+              <Link key={c.title} href={c.href} className="lp2-tile">
+                <strong>{c.title}</strong>
+                <span>{c.body}</span>
               </Link>
             ))}
           </div>
         </section>
       </Reveal>
 
-      {/* ───────── Meridian story ───────── */}
-      <Reveal>
-        <section className="mt-24">
-          <div className="lp-story">
+      {/* ───────── Dark story band ───────── */}
+      <section className="lp2-bleed lp2-dark">
+        <Reveal>
+          <div className="lp2-wrap lp2-story">
             <div>
-              <p className="lp-eyebrow !text-sky-300">Demo story · {MERIDIAN_STORY.vendor}</p>
-              <h2 className="mt-2 text-3xl font-semibold tracking-tight text-white sm:text-4xl">
-                See it on real sample data
-              </h2>
-              <p className="mt-3 max-w-[48ch] text-slate-300">
+              <p className="lp2-eyebrow lp2-eyebrow-light">Demo story · {MERIDIAN_STORY.vendor}</p>
+              <h2 className="lp2-h2 lp2-h2-light">See it on real sample data</h2>
+              <p className="lp2-sub lp2-sub-light">
                 The demo workspace ships with {MERIDIAN_STORY.documents} documents and{" "}
-                {MERIDIAN_STORY.transactions} transactions — including a planted duplicate
-                payment, exactly the kind sampling misses.
+                {MERIDIAN_STORY.transactions} transactions — including a planted duplicate payment,
+                exactly the kind sampling misses.
               </p>
-              <Link href="/login" className="lp-btn lp-btn-solid mt-7 inline-flex">
+              <Link href="/login" className="lp2-btn lp2-btn-light">
                 Try it with the demo account
                 <ArrowRight size={16} aria-hidden="true" />
               </Link>
             </div>
-            <div className="lp-story-card">
-              <h3 className="text-xl font-semibold text-white">The same invoice, paid twice</h3>
-              <p className="mt-3 text-sm leading-relaxed text-slate-300">
-                {MERIDIAN_STORY.vendor} invoiced{" "}
-                <span className="mono text-sky-200">{MERIDIAN_STORY.firstInvoice}</span> on{" "}
-                {MERIDIAN_STORY.firstDate}, then invoiced the same shipment again as{" "}
-                <span className="mono text-sky-200">{MERIDIAN_STORY.secondInvoice}</span> on{" "}
-                {MERIDIAN_STORY.secondDate} —{" "}
-                <strong className="text-white">{MERIDIAN_STORY.amount}</strong> both times,{" "}
+            <div className="lp2-story-card">
+              <h3>The same invoice, paid twice</h3>
+              <p>
+                {MERIDIAN_STORY.vendor} invoiced <span className="mono">{MERIDIAN_STORY.firstInvoice}</span>{" "}
+                on {MERIDIAN_STORY.firstDate}, then invoiced the same shipment again as{" "}
+                <span className="mono">{MERIDIAN_STORY.secondInvoice}</span> on{" "}
+                {MERIDIAN_STORY.secondDate} — <strong>{MERIDIAN_STORY.amount}</strong> both times,{" "}
                 {MERIDIAN_STORY.gapDays}. The duplicate rule flags the pair, the knowledge graph
                 shows the vendor behind both payments, and the finding cites both invoices by
                 document and chunk. A human confirms it before it ever reaches a report.
               </p>
             </div>
           </div>
-        </section>
-      </Reveal>
+        </Reveal>
+      </section>
 
       {/* ───────── How it works ───────── */}
-      <Reveal>
-        <section className="mt-24">
-          <p className="lp-eyebrow">Process</p>
-          <h2 className="lp-h2">How it works</h2>
-          <div className="lp-timeline mt-10 grid grid-cols-1 gap-4 sm:grid-cols-3">
+      <section id="how" className="lp2-wrap lp2-section">
+        <Reveal>
+          <p className="lp2-eyebrow">Process</p>
+          <h2 className="lp2-h2">How it works</h2>
+          <div className="lp2-grid3 lp2-steps3">
             {HOW_IT_WORKS.map((s) => (
-              <div key={s.n} className="lp-card">
-                <div className="lp-num">{s.n}</div>
-                <div className="mt-4 text-lg font-semibold text-ink">{s.title}</div>
-                <p className="muted mt-2">{s.body}</p>
+              <div key={s.n} className="lp2-card">
+                <div className="lp2-num">{s.n}</div>
+                <h3>{s.title}</h3>
+                <p>{s.body}</p>
               </div>
             ))}
           </div>
-        </section>
-      </Reveal>
+        </Reveal>
+      </section>
 
       {/* ───────── Security ───────── */}
-      <Reveal>
-        <section className="mt-24">
-          <p className="lp-eyebrow">Trust &amp; control</p>
-          <h2 className="lp-h2">Built so nothing slips through unseen</h2>
-          <p className="lede mt-3 max-w-[60ch]">
+      <section id="security" className="lp2-wrap lp2-section">
+        <Reveal>
+          <p className="lp2-eyebrow">Trust &amp; control</p>
+          <h2 className="lp2-h2">Built so nothing slips through unseen</h2>
+          <p className="lp2-sub">
             The controls auditors ask for first are already in the product — not a roadmap
             promise.
           </p>
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="lp2-grid3">
             {SECURITY_ITEMS.map((item, i) => {
               const Icon = SECURITY_ICONS[i] ?? ShieldCheck;
               return (
-                <div key={item.title} className="lp-card">
-                  <span className="lp-icon">
+                <div key={item.title} className="lp2-card">
+                  <span className="lp2-icon">
                     <Icon size={20} aria-hidden="true" />
                   </span>
-                  <div className="mt-4 text-lg font-semibold text-ink">{item.title}</div>
-                  <p className="muted mt-2">{item.body}</p>
+                  <h3>{item.title}</h3>
+                  <p>{item.body}</p>
                 </div>
               );
             })}
-            <div className="lp-card lp-card-accent flex flex-col justify-between">
-              <div>
-                <div className="text-lg font-semibold text-ink">See the controls in action</div>
-                <p className="muted mt-2">
-                  The demo workspace shows the audit trail, sign-off and guardrails on the same
-                  sample data as the Meridian story.
-                </p>
-              </div>
-              <Link href="/login" className="lp-btn lp-btn-brand mt-6 self-start">
-                Try it with the demo account
-                <ArrowRight size={16} aria-hidden="true" />
+            <div className="lp2-card lp2-card-accent">
+              <h3>See the controls in action</h3>
+              <p>
+                The demo workspace shows the audit trail, sign-off and guardrails on the same
+                sample data as the Meridian story.
+              </p>
+              <Link href="/login" className="lp2-link">
+                Try it with the demo account <ArrowRight size={15} aria-hidden="true" />
               </Link>
             </div>
           </div>
-        </section>
-      </Reveal>
+        </Reveal>
+      </section>
 
       {/* ───────── The AI shows its work ───────── */}
-      <Reveal>
-        <section className="mt-24">
-          <p className="lp-eyebrow">Transparency</p>
-          <h2 className="lp-h2">The AI shows its work</h2>
-          <p className="lede mt-3 max-w-[60ch]">
+      <section className="lp2-wrap lp2-section">
+        <Reveal>
+          <p className="lp2-eyebrow">Transparency</p>
+          <h2 className="lp2-h2">The AI shows its work</h2>
+          <p className="lp2-sub">
             Trust in an audit tool is earned in the open — every number below is measured in the
             product, and every agent step is visible while it happens.
           </p>
-          <div className="mt-10 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <div className="lp2-grid2">
             {TRANSPARENCY.map((item) => (
-              <div key={item.title} className="lp-card">
-                <div className="text-lg font-semibold text-ink">{item.title}</div>
-                <p className="muted mt-2">{item.body}</p>
+              <div key={item.title} className="lp2-card">
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
               </div>
             ))}
           </div>
-        </section>
-      </Reveal>
+        </Reveal>
+      </section>
 
       {/* ───────── Closing call to action ───────── */}
-      <Reveal>
-        <section className="lp-cta mt-24">
-          <div className="lp-aurora" aria-hidden="true">
-            <span className="lp-blob lp-blob-a" />
-            <span className="lp-blob lp-blob-b" />
+      <section className="lp2-bleed lp2-final">
+        <Reveal>
+          <div className="lp2-wrap lp2-final-inner">
+            <h2>Findings you can stand behind.</h2>
+            <p>
+              Upload evidence, run a risk scan, and draft your first evidence-cited finding — all
+              inside one engagement, with a human sign-off at every step.
+            </p>
+            <div className="lp2-cta-row lp2-center">
+              <Link href="/login?intent=create" className="lp2-btn lp2-btn-dark">
+                Create account
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+              <Link href="/login" className="lp2-btn lp2-btn-line">
+                Sign in to meet Ray
+              </Link>
+            </div>
           </div>
-          <h2 className="relative text-3xl font-semibold tracking-tight text-white sm:text-5xl">
-            Findings you can stand behind.
-          </h2>
-          <p className="relative mx-auto mt-4 max-w-[52ch] text-slate-300">
-            Upload evidence, run a risk scan, and draft your first evidence-cited finding — all
-            inside one engagement, with a human sign-off at every step.
-          </p>
-          <div className="relative mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link href="/login?intent=create" className="lp-btn lp-btn-solid">
-              Create account
-              <ArrowRight size={16} aria-hidden="true" />
-            </Link>
-            <Link href="/login" className="lp-btn lp-btn-ghost">
-              Sign in to meet Ray
-            </Link>
-          </div>
-        </section>
-      </Reveal>
+        </Reveal>
+      </section>
     </div>
   );
 }

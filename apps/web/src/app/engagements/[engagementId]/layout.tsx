@@ -29,11 +29,12 @@ export default async function EngagementLayout({
   ).catch(() => null);
 
   return (
-    <div>
-      <p className="kicker">
-        <Link href="/engagements">Engagements</Link> /{" "}
-        {engagement ? engagement.name : `${engagementId.slice(0, 8)}…`}
-      </p>
+    <div className="eng-page">
+      <nav className="eng-crumbs" aria-label="Breadcrumb">
+        <Link href="/engagements">Engagements</Link>
+        <span aria-hidden="true">/</span>
+        <span>{engagement ? engagement.name : `${engagementId.slice(0, 8)}…`}</span>
+      </nav>
       {children}
     </div>
   );

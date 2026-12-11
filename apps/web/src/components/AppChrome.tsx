@@ -208,6 +208,13 @@ export function AppChrome({
             <Logo />
           </Link>
           {persona ? <CommandPalette /> : null}
+          {!persona && pathname === "/" ? (
+            <nav className="public-nav" aria-label="Sections">
+              <a href="#product">Product</a>
+              <a href="#how">How it works</a>
+              <a href="#security">Security</a>
+            </nav>
+          ) : null}
           <div className="flex-1" />
           {persona && legacyRay ? (
             <button
