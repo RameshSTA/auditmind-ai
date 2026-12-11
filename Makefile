@@ -1,4 +1,4 @@
-.PHONY: dev stop setup up down migrate test test-unit test-integration lint typecheck check fmt run logs \
+.PHONY: check-all doctor web-setup web-check dev stop setup up down migrate test test-unit test-integration lint typecheck check fmt run logs \
 	agent-setup agent-migrate agent-test agent-test-unit agent-test-integration agent-lint \
 	agent-typecheck agent-check agent-fmt agent-run reset-dev seed-sample
 
@@ -43,7 +43,7 @@ test:
 	cd $(API) && PYTHONPATH=src .venv/bin/pytest tests -v
 
 test-unit:
-	cd $(API) && PYTHONPATH=src .venv/bin/pytest tests/unit -v
+	cd $(API) && PYTHONPATH=src .venv/bin/pytest tests/unit -v --cov=auditmind_api --cov-report=term:skip-covered
 
 test-integration:
 	cd $(API) && PYTHONPATH=src .venv/bin/pytest tests/integration -v
@@ -121,3 +121,34 @@ agent-fmt:
 ## Run the service locally against whatever AGENT_* env vars are already exported.
 agent-run:
 	cd $(AGENT) && PYTHONPATH=src .venv/bin/uvicorn agent_orchestrator.main:app --reload
+
+## Run one scheduler pass: due Xero/QuickBooks/MYOB jobs + retention when due.
+## Requires AUDITMIND_SCHEDULER_USER_ID (see scripts/run_scheduler.py).
+scheduler-once:
+	$(PY) scripts/run_scheduler.py --once
+
+## Run the scheduler in a loop (one pass per hour by default).
+scheduler:
+	$(PY) scripts/run_scheduler.py --loop
+
+# --- whole-repo gate + environment drift detection ---
+
+## Re-sync all three components' dependencies from their manifests. A stale venv/node_modules is
+## the most common cause of "works in CI, fails locally" (missing redis/mcp, missing test libs).
+web-setup:
+	cd apps/web && npm ci --no-audit --no-fund
+
+## Web: typecheck + lint + unit/component tests. NODE_OPTIONS works around Node >= 25's built-in
+## `localStorage` shadowing jsdom's (CI pins Node 22, where this is not needed).
+web-check:
+	cd apps/web && npx tsc --noEmit && npx next lint && NODE_OPTIONS=--no-experimental-webstorage npx vitest run
+
+## Fail fast if an installed environment has drifted from pyproject.toml / package-lock.json.
+doctor:
+	@$(PY) -c "import redis, mcp, defusedxml" 2>/dev/null || { echo "apps/api venv is stale -> make setup"; exit 1; }
+	@test -d apps/web/node_modules/@testing-library || { echo "apps/web node_modules is stale -> make web-setup"; exit 1; }
+	@test -x $(AGENT_VENV)/bin/python3 || { echo "agent venv missing -> make agent-setup"; exit 1; }
+	@echo "environments look in sync"
+
+## Everything CI runs, for all three components, without a database.
+check-all: doctor check agent-check web-check

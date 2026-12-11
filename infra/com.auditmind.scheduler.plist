@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  auditmind scheduler — macOS launchd job (Wave C).
+
+  Runs one scheduler pass every hour: due Xero / QuickBooks / MYOB sync
+  and digest jobs, plus retention when it is due (weekly). Every outcome
+  is recorded in scheduler.job_runs and shown in the frontend's
+  Scheduled Jobs view.
+
+  Install (on the Mac, from the checkout):
+    cp infra/com.auditmind.scheduler.plist ~/Library/LaunchAgents/
+    # Edit the two paths below if the checkout is not at
+    # /Users/ramesh/Desktop/auditmind-ai, and edit the user id to the
+    # operator's own auditmind user id (a member of the engagements to
+    # sync — see docs/scheduled-jobs-quickbooks-myob-wave-c.md).
+    launchctl load ~/Library/LaunchAgents/com.auditmind.scheduler.plist
+    launchctl list | grep auditmind   # check it is loaded
+    tail -f /tmp/auditmind-scheduler.log   # watch passes
+
+  Remove:
+    launchctl unload ~/Library/LaunchAgents/com.auditmind.scheduler.plist
+
+  The API (make dev / docker compose) must be up with its database for
+  the pass to do anything; a pass with the database down fails and is
+  recorded in the log, not silently skipped. The retention pass additionally
+  needs AUDITMIND_RETENTION_DATABASE_URL set in the EnvironmentVariables
+  below (maintenance-role DSN) — without it, retention records a failed
+  run and the sync/digest jobs still run.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.auditmind.scheduler</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/ramesh/Desktop/auditmind-ai/apps/api/.venv/bin/python</string>
+    <string>/Users/ramesh/Desktop/auditmind-ai/scripts/run_scheduler.py</string>
+    <string>--once</string>
+  </array>
+  <key>WorkingDirectory</key>
+  <string>/Users/ramesh/Desktop/auditmind-ai</string>
+  <key>StartInterval</key>
+  <integer>3600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>AUDITMIND_SCHEDULER_USER_ID</key>
+    <string>REPLACE-WITH-OPERATOR-USER-ID</string>
+    <key>AUDITMIND_RETENTION_DATABASE_URL</key>
+    <string>REPLACE-WITH-MAINTENANCE-ROLE-DSN</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/tmp/auditmind-scheduler.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/auditmind-scheduler.err</string>
+</dict>
+</plist>

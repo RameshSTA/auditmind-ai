@@ -1,0 +1,38 @@
+{
+  "benford_deviation": {
+    "notes": "Population-level check with no independent ground-truth label: the sample population's leading-digit distribution deviates from Benford (MAD 0.0432, HIGH severity at the 0.015 Nigrini band, n=170), plausibly driven by the planted near-threshold cluster. Recorded as observed (fired / MAD), never scored as precision/recall. Unreliable under ~1,000 records."
+  },
+  "description": "Ground-truth labels for the standing evaluation set (Wave 2, item 5; extended Wave 3). The labelled population is the 170 sample transactions in transactions.json, whose planted scenarios are described in manifest.json. Labels are by external_id so they apply to any engagement seeded with this data. Measured against the rule engine on 2026-12-03: duplicate_payment precision 1.00 / recall 0.50; threshold_structuring precision 0.545 (6/11) / recall 1.00; round_dollar is definitional (see below); vendor_employee_match precision 1.00 / recall 1.00 on one planted positive (n=1); split_payment has no planted scenario so precision/recall are not measurable (1 flagged: TXN-1104; TXN-1124 no longer flags under the similar-size rule); Benford fires on this population (MAD 0.0432, n=170).",
+  "duplicate_payment": {
+    "expected_flagged_external_ids": [
+      "TXN-1161",
+      "TXN-1169"
+    ],
+    "notes": "The rule flags only the later transaction of a pair. Meridian TXN-1161 (INV-10461, $2,321.70, 3 days after INV-10456) is flagged; Acme TXN-1169 ($5,000.00, 42 days after TXN-1168) is the designed false negative \u2014 the rule's 3-day proximity window misses it, which is exactly what recall 0.50 measures."
+  },
+  "round_dollar": {
+    "definition": "amount is an exact multiple of $1,000 and at least $1,000",
+    "notes": "No independently planted round-dollar scenario exists in the sample data, so this rule's ground truth IS its definition: the only multiples of $1,000 in the data are the two $5,000 Acme payments (TXN-1168, TXN-1169), which the rule flags. Precision/recall 1.00 here is therefore a definitional check (the rule implements its own spec), not a detection measurement \u2014 it is reported as such, never presented as detection performance."
+  },
+  "threshold_structuring": {
+    "expected_flagged_external_ids": [
+      "TXN-1162",
+      "TXN-1163",
+      "TXN-1164",
+      "TXN-1165",
+      "TXN-1166",
+      "TXN-1167"
+    ],
+    "notes": "The six planted transactions just under the $10,000 Tier 2 threshold ($9,750-$9,975). The rule also flags five incidental near-threshold transactions (TXN-1082, TXN-1091, TXN-1130, TXN-1134, TXN-1153), which are false positives against this label set \u2014 precision 6/11."
+  },
+  "split_payment": {
+    "expected_flagged_external_ids": [],
+    "notes": "No split-payment scenario was planted in the sample data, so there is no ground truth for this rule: precision/recall are NOT measurable here. The rule flags the later transaction of a same-vendor window whose payments are individually below the threshold but sum to or above it within 14 days and of similar size (largest within 25% of smallest). TXN-1104 (Redwood, with TXN-1101) flags incidentally; TXN-1124 (Ironclad, with TXN-1125) no longer does \u2014 reported as a count, never as precision/recall."
+  },
+  "vendor_employee_match": {
+    "expected_flagged_external_ids": [
+      "TXN-1170"
+    ],
+    "notes": "Planted positive TXN-1170 (Keystone Procurement Services): the vendor bank account AU-062-001-48392017 matches employee J. Alvarez in employee-roster.json. Precision/recall 1.00/1.00 on this population is a single-positive measurement (n=1) \u2014 reported with that caveat, not as a generalisable rate."
+  }
+}

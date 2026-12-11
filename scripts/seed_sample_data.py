@@ -6,7 +6,7 @@ embedding-job endpoint (202 + poll), imports the transactions in
 sample-data/transactions.json, then runs vendor resolution, the anomaly scan, risk
 scoring, confirms one finding from the scan's planted duplicate payment (with its
 invoice chunk cited as evidence), and generates a report from that confirmed finding
-— the same sequence a user would trigger by hand through the UI or AI Copilot. Nothing
+— the same sequence a user would trigger by hand through the UI or Ray. Nothing
 here writes to Postgres directly; every row that ends up in the database went through
 the same validation and chunking/embedding pipeline a real upload would.
 
@@ -28,7 +28,7 @@ from __future__ import annotations
 import json
 import sys
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -81,7 +81,7 @@ def mint_dev_token(subject: str = DEV_AUDITOR_SUBJECT, roles: list[str] | None =
     """Mints an RS256 bearer token equivalent to apps/web's mintDevToken(), for the same
     persona a browser session would use, so this script hits the exact same authorization
     checks a real user does."""
-    now = datetime.now(tz=timezone.utc)
+    now = datetime.now(tz=UTC)
     claims = {
         "sub": subject,
         "aud": DEV_AUDIENCE,

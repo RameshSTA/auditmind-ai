@@ -5,7 +5,7 @@
   "documents_dir": "documents",
   "document_count": 18,
   "transactions_file": "transactions.json",
-  "transaction_count": 169,
+  "transaction_count": 170,
   "vendors": [
     "Meridian Logistics",
     "Sterling Facilities Management",
@@ -24,7 +24,8 @@
     "Anchor Point Insurance Brokers",
     "Talon Cybersecurity",
     "Brightline Marketing Group",
-    "Union Square Print & Design"
+    "Union Square Print & Design",
+    "Keystone Procurement Services"
   ],
   "planted_scenarios": [
     {
@@ -38,6 +39,10 @@
     {
       "name": "Round-dollar clustering near approval threshold",
       "description": "Six transactions across six different vendors, all in the $9,750-$9,975 range, just under the $10,000 Tier 2 approval threshold documented in the Purchase Order Approval Matrix and flagged in Priya Nandakumar's email."
+    },
+    {
+      "name": "Vendor-employee bank-account match + self-approved new vendor (Keystone Procurement Services)",
+      "description": "One planted transaction (TXN-1170, $12,480.00, 2026-01-05): a brand-new vendor created 2025-12-30 by J. Alvarez and approved by J. Alvarez, paid a large first payment into bank account AU-062-001-48392017 — the same account held by employee J. Alvarez in employee-roster.json — and then never paid again. It is the planted positive for the vendor-employee match rule and for all three knowledge-graph tests (shared bank account, self-approved vendor, new vendor + large first payment then dormant). The amount is deliberately not round ($12,480) and not just under the $10,000 threshold, so it does not disturb the existing rule labels."
     }
   ]
 }

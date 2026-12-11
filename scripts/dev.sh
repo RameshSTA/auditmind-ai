@@ -13,7 +13,7 @@
 # No OpenAI/API key is needed for the core flow (upload → search → scan → findings →
 # report): embeddings are local BGE-M3 and the rule engine + ML ensemble run in-process.
 # An `AGENT_LLM_API_KEY` in the shell or a gitignored root `.env` is only needed for the
-# AI Copilot and investigation-agent LLM calls; without it those return a clear typed
+# Ray and investigation-agent LLM calls; without it those return a clear typed
 # error and everything else still works.
 
 set -euo pipefail
@@ -43,7 +43,7 @@ command -v npm > /dev/null 2>&1 || fail "npm not found — install Node.js first
 
 # --- 2. Backend: Postgres, Neo4j, migrations, API + agent-orchestrator ---
 # The agent service IS started here (it used to be skipped on the grounds that no UI was wired
-# to it — that is no longer true: the Copilot panel and Investigations workspace both call it,
+# to it — that is no longer true: the Ray panel and Investigations workspace both call it,
 # and its HITL resume path is part of the product). Compose orders it after agent-migrate,
 # which itself waits for the apps/api migration (FKs into identity.*). No LLM key is needed
 # for it to boot — without AGENT_LLM_API_KEY it starts and every non-LLM step still works.
@@ -75,9 +75,9 @@ for i in $(seq 1 30); do
 done
 if [ "$agent_ready" -eq 0 ]; then
   # Warn-only, not fatal: the core flow (upload → search → scan → findings → report) does
-  # not need the agent service. Copilot and Investigations will fail until it is up — see
+  # not need the agent service. Ray and Investigations will fail until it is up — see
   # its logs with `docker compose logs agent-orchestrator`.
-  warn "Agent-orchestrator did not become ready — continuing without it (Copilot and Investigations will be unavailable)."
+  warn "Agent-orchestrator did not become ready — continuing without it (Ray and Investigations will be unavailable)."
   warn "Check: docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml logs agent-orchestrator"
 fi
 

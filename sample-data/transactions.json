@@ -1689,6 +1689,20 @@
       "description": "Business process outsourcing services",
       "invoice_number": "INV-60084",
       "source_system": "sample_data_seed"
+    },
+    {
+      "external_id": "TXN-1170",
+      "vendor_name": "Keystone Procurement Services",
+      "amount": 12480.0,
+      "currency": "USD",
+      "transaction_date": "2026-01-05",
+      "description": "Initial procurement setup and onboarding",
+      "invoice_number": "INV-60170",
+      "source_system": "sample_data_seed",
+      "bank_account": "AU-062-001-48392017",
+      "vendor_created_date": "2025-12-30",
+      "vendor_created_by": "J. Alvarez",
+      "approved_by": "J. Alvarez"
     }
   ]
 }

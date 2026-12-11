@@ -27,3 +27,13 @@ Thumbs.db
 
 # Claude Code tooling config/state — local dev-tool metadata, not part of the application.
 .claude/
+
+# scratch logs from live-stack verification runs
+.docker-*.log
+
+# Test/coverage artifacts and stray build downloads
+.coverage
+.coverage.*
+htmlcov/
+apps/api/uv-*.whl
+*.tar.gz

@@ -115,5 +115,21 @@ jobs:
     if: github.event_name == 'push'
     steps:
       - uses: actions/checkout@v4
-      - name: Build image (no push — registry push wired up when ACR credentials exist)
+      - name: Build image (no push — push + deploy live in cd.yml, which runs on main)
         run: docker build -t auditmind-agent-orchestrator:${{ github.sha }} services/agent-orchestrator
+
+  dependency-scan:
+    # Phase 0: pip-audit over the installed package, on every PR touching
+    # this service. Advisory for now (continue-on-error) — same baseline
+    # reasoning as apps/api's ci.yml dependency-scan job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install package (dev extras)
+        run: pip install -e ".[dev]"
+      - name: pip-audit (Python dependencies)
+        run: pip install pip-audit && pip-audit --strict
+        continue-on-error: true

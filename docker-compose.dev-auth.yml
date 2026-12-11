@@ -17,12 +17,12 @@ services:
       AUDITMIND_ENTRA_TENANT_ID: "auditmind-dev-tenant"
       AUDITMIND_ENTRA_CLIENT_ID: "auditmind-dev-api"
       AUDITMIND_ENTRA_ISSUER: "https://login.microsoftonline.com/auditmind-dev-tenant/v2.0"
-      AUDITMIND_ENTRA_JWKS_URI: "http://host.docker.internal:3000/api/dev-auth/jwks.json"
+      AUDITMIND_ENTRA_JWKS_URI: "http://host.docker.internal:3100/api/dev-auth/jwks.json"
     extra_hosts:
       - "host.docker.internal:host-gateway"
   # agent-orchestrator validates the identical platform-wide Entra tenant apps/api does (ADR-001)
   # but reads its own, independently-configured AGENT_ENTRA_* settings — this block was missing
-  # entirely until the AI Copilot frontend needed to exercise the service end-to-end, which surfaced
+  # entirely until the Ray frontend needed to exercise the service end-to-end, which surfaced
   # it as `httpx.UnsupportedProtocol: Request URL is missing an 'http://' or 'https://' protocol`
   # (an empty AGENT_ENTRA_JWKS_URI passed straight to an httpx.get call).
   agent-orchestrator:
@@ -30,6 +30,11 @@ services:
       AGENT_ENTRA_TENANT_ID: "auditmind-dev-tenant"
       AGENT_ENTRA_CLIENT_ID: "auditmind-dev-api"
       AGENT_ENTRA_ISSUER: "https://login.microsoftonline.com/auditmind-dev-tenant/v2.0"
-      AGENT_ENTRA_JWKS_URI: "http://host.docker.internal:3000/api/dev-auth/jwks.json"
+      AGENT_ENTRA_JWKS_URI: "http://host.docker.internal:3100/api/dev-auth/jwks.json"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+
+# The web app is NOT a service here on purpose: dev-auth refuses to run in a production build
+# (NODE_ENV=production), so the dev-auth JWKS above is served by `npm run dev` in apps/web on
+# port 3000. The production web image (apps/web/Dockerfile) builds and boots, but needs real
+# Entra settings instead of dev-auth.
