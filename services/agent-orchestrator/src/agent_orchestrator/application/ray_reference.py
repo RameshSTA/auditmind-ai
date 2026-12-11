@@ -1,4 +1,4 @@
-"""AI Copilot's product-help grounding — a short, hand-authored, accurate description of what
+"""Ray's product-help grounding — a short, hand-authored, accurate description of what
 AuditMind AI actually has today, injected into the chat router's system prompt.
 
 Deliberately not built from design docs, which describe intent rather than shipped behavior. A

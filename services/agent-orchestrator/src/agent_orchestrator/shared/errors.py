@@ -76,6 +76,36 @@ class ValidationError(AgentOrchestratorError):
     status_code = status.HTTP_422_UNPROCESSABLE_ENTITY
 
 
+class RateLimitError(AgentOrchestratorError):
+    """429 — the caller exceeded a rate limit (per-user, per-engagement, or per-IP).
+
+    Carries ``retry_after_seconds`` so the handler can set the ``Retry-After``
+    header; the RFC 7807 body itself stays the standard shape.
+    """
+
+    type_slug = "rate-limit-exceeded"
+    title = "Too many requests"
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+
+    def __init__(self, detail: str, *, retry_after_seconds: float = 60.0) -> None:
+        super().__init__(detail)
+        self.retry_after_seconds = retry_after_seconds
+
+
+class BudgetExceededError(AgentOrchestratorError):
+    """429 — the engagement's configured daily AI spend limit is already
+    exceeded (trailing 24h, priced from the gateway config). A spend limit,
+    not a rate limit: the run or chat turn is refused before any model call
+    is made, so no further spend accrues. The caller raises the limit
+    (``PUT .../ai-config``) or waits for the window to roll — the error
+    message says which. Distinct from :class:`RateLimitError` so a spend
+    refusal is filterable in the logs as its own class."""
+
+    type_slug = "budget-exceeded"
+    title = "Daily AI spend limit exceeded"
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+
+
 class GuardrailViolationError(AgentOrchestratorError):
     """A hard Guardrail stop — never retried, surfaced as a 422 to the caller and (in a fuller
     build) alerted to governance. Distinct from a validation error so a guardrail event is
@@ -108,6 +138,47 @@ class LlmProviderNotConfiguredError(AgentOrchestratorError):
     type_slug = "llm-provider-not-configured"
     title = "LLM provider not configured"
     status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+
+class VisionNotConfiguredError(AgentOrchestratorError):
+    """The vision second reader is disabled, so no vision model may be called.
+
+    503, like the unconfigured-provider error: the service is healthy, an operator has simply not
+    enabled the vision leg (``AGENT_VISION_ENABLED``). A disabled reader never fabricates a
+    reading — the caller records the page as not read, and the page waits in the review queue.
+    """
+
+    type_slug = "vision-not-configured"
+    title = "Vision second reader not configured"
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+
+class KillSwitchActiveError(AgentOrchestratorError):
+    """The admin kill-switch is engaged: no agent run may start or resume and
+    no LLM call may be made until an Admin disengages it.
+
+    503, like the unconfigured-provider error: the service is healthy, an
+    operator deliberately stopped model work. The kill-switch event history
+    (``agent.kill_switch_events``) is the audit record of who engaged it and why.
+    """
+
+    type_slug = "kill-switch-active"
+    title = "Kill-switch active: agent runs and LLM calls are halted"
+    status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+
+
+class RunKilledError(AgentOrchestratorError):
+    """A graph execution was force-killed while mid-flight (kill-switch, or
+    a per-run kill). Raised inside the driving coroutine when the kill event
+    is observed between node executions; the orchestrator catches it,
+    persists the run as ``killed`` with its partial step trace, and reports
+    the killed run rather than failing it. 409: the run is in a terminal
+    state that conflicts with continuing it, not a server fault.
+    """
+
+    type_slug = "run-killed"
+    title = "Agent run was killed while in flight"
+    status_code = status.HTTP_409_CONFLICT
 
 
 def _trace_id_from(request: Request) -> str:
@@ -146,10 +217,16 @@ async def agent_orchestrator_error_handler(
         detail=exc.detail,
         trace_id=trace_id,
     )
+    headers = (
+        {"Retry-After": str(int(exc.retry_after_seconds))}
+        if isinstance(exc, RateLimitError)
+        else None
+    )
     return JSONResponse(
         status_code=exc.status_code,
         content=problem.model_dump(),
         media_type="application/problem+json",
+        headers=headers,
     )
 
 

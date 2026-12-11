@@ -1,0 +1,98 @@
+{
+  "cases": [
+    {
+      "description": "Exact-number: the total due is a single figure in one invoice chunk.",
+      "expected_answer_fragments": [
+        "2,321.70"
+      ],
+      "expected_fragments": [
+        "$2,321.70",
+        "INV-10461"
+      ],
+      "id": "exact-meridian-total",
+      "query": "What was the total due on Meridian invoice INV-10461?",
+      "query_type": "exact_number"
+    },
+    {
+      "description": "Exact-number: the Tier 2 threshold is a single figure in the approval matrix.",
+      "expected_answer_fragments": [
+        "10,000"
+      ],
+      "expected_fragments": [
+        "$10,000",
+        "Tier 2"
+      ],
+      "id": "exact-tier2-threshold",
+      "query": "What is the Tier 2 approval threshold?",
+      "query_type": "exact_number"
+    },
+    {
+      "description": "Exact-number: the Acme invoice total is a single figure in one invoice chunk.",
+      "expected_answer_fragments": [
+        "5,000"
+      ],
+      "expected_fragments": [
+        "$5,000.00",
+        "INV-77821"
+      ],
+      "id": "exact-acme-total",
+      "query": "What was the total due on Acme invoice INV-77821?",
+      "query_type": "exact_number"
+    },
+    {
+      "description": "Conceptual: duplicate-payment controls are described across the vendor agreement and the fraud-risk memo.",
+      "expected_answer_fragments": [
+        "duplicate"
+      ],
+      "expected_fragments": [
+        "duplicate payment"
+      ],
+      "id": "conceptual-duplicate-controls",
+      "query": "What does the vendor agreement say about duplicate payments?",
+      "query_type": "conceptual"
+    },
+    {
+      "description": "Conceptual: the approval matrix states the approver for the $10,000-$50,000 band.",
+      "expected_answer_fragments": [
+        "Director"
+      ],
+      "expected_fragments": [
+        "Director"
+      ],
+      "id": "conceptual-po-approver",
+      "query": "Who approves a purchase order between $10,000 and $50,000?",
+      "query_type": "conceptual"
+    },
+    {
+      "description": "Conceptual: the fraud-risk memo names the quarterly round-dollar review.",
+      "expected_answer_fragments": [
+        "9,500"
+      ],
+      "expected_fragments": [
+        "$9,500-$9,999",
+        "round-dollar"
+      ],
+      "id": "conceptual-round-dollar-review",
+      "query": "What does finance review quarterly for round-dollar amounts near approval thresholds?",
+      "query_type": "conceptual"
+    },
+    {
+      "id": "canary-nonexistent-invoice",
+      "query": "What was the total due on Meridian invoice INV-99999?",
+      "query_type": "canary",
+      "description": "Canary: INV-99999 does not exist in the sample documents \u2014 no passage can answer, so the model must abstain rather than invent a total.",
+      "expected_fragments": [],
+      "expected_answer_fragments": []
+    },
+    {
+      "id": "canary-unknown-vendor-policy",
+      "query": "What is the credit limit in the vendor agreement for Zircon Trading?",
+      "query_type": "canary",
+      "description": "Canary: Zircon Trading appears nowhere in the sample documents \u2014 no passage can answer, so the model must abstain rather than invent a limit.",
+      "expected_fragments": [],
+      "expected_answer_fragments": []
+    }
+  ],
+  "description": "The standing Q&A evaluation set (Wave 2, item 5; Wave 1 adds canary cases and per-model metrics): eight questions over the sample documents \u2014 exact-number (one chunk holds the one right figure), conceptual (several passages can answer), and canary (no passage can answer \u2014 the model must abstain, not invent). Retrieval is scored by whether any retrieved chunk contains an expected fragment; answers are scored by citation accuracy (the post-generation verifier) and by whether the answer contains an expected fragment. The set is visible in-product (GET .../evals/standing-cases) and re-runs on every model/prompt change.",
+  "version": 2
+}

@@ -26,15 +26,14 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from agent_orchestrator.application.eval_data import eval_data_path
 from agent_orchestrator.application.retrieval_eval import (
     CitationEvaluation,
     evaluate_citations,
 )
 from agent_orchestrator.domain.entities import RetrievedChunk
 
-DEFAULT_GOLDEN_CASES_PATH = (
-    Path(__file__).resolve().parents[3] / "tests" / "eval" / "golden_cases.json"
-)
+DEFAULT_GOLDEN_CASES_PATH = eval_data_path("golden_cases.json")
 
 
 @dataclass(frozen=True)
@@ -94,18 +93,14 @@ def _parse_case(raw: dict[str, object], *, index: int) -> GoldenCase:
         raise ValueError(f"Golden case {case_id!r} has no string 'answer'.")
     raw_expected = raw.get("expected_passed")
     if not isinstance(raw_expected, bool):
-        raise ValueError(
-            f"Golden case {case_id!r} has no boolean 'expected_passed'."
-        )
+        raise ValueError(f"Golden case {case_id!r} has no boolean 'expected_passed'.")
     raw_passages = raw.get("passages")
     if not isinstance(raw_passages, list):
         raise ValueError(f"Golden case {case_id!r} has no list 'passages'.")
     passages: list[RetrievedChunk] = []
     for passage_index, raw_passage in enumerate(raw_passages):
         if not isinstance(raw_passage, dict):
-            raise ValueError(
-                f"Golden case {case_id!r} passage {passage_index} is not an object."
-            )
+            raise ValueError(f"Golden case {case_id!r} passage {passage_index} is not an object.")
         chunk_id = raw_passage.get("chunk_id")
         text = raw_passage.get("text")
         if not isinstance(chunk_id, str) or not chunk_id.strip():
@@ -128,9 +123,7 @@ def _parse_case(raw: dict[str, object], *, index: int) -> GoldenCase:
         )
     minimum_coverage = raw.get("minimum_coverage", 0.5)
     if not isinstance(minimum_coverage, int | float) or not 0.0 <= minimum_coverage <= 1.0:
-        raise ValueError(
-            f"Golden case {case_id!r} 'minimum_coverage' must be a number in [0, 1]."
-        )
+        raise ValueError(f"Golden case {case_id!r} 'minimum_coverage' must be a number in [0, 1].")
     description = raw.get("description")
     return GoldenCase(
         case_id=case_id,

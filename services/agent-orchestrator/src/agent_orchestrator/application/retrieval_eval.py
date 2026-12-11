@@ -1,6 +1,6 @@
 """Retrieval eval harness — deterministic citation checks over fixed fixtures.
 
-Scores an agent/Copilot answer against the passages it claims to cite, with no model
+Scores an agent/Ray answer against the passages it claims to cite, with no model
 call: a citation is only as good as the passage it points at, and this module checks
 exactly that, in the same ``[chunk:<id>]`` citation format the retrieval node writes
 into its prompts (``application/nodes.py``).

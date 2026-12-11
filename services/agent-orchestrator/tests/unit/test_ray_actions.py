@@ -1,12 +1,12 @@
-"""Tests for build_copilot_actions — each action's handler really delegates to the (faked) API
+"""Tests for build_ray_actions — each action's handler really delegates to the (faked) API
 client, and its result_formatter reads only the real response shape, never fabricating a count."""
 
 from __future__ import annotations
 
-from agent_orchestrator.application.copilot_actions import build_copilot_actions
+from agent_orchestrator.application.ray_actions import build_ray_actions
 
 
-class FakeCopilotActionsApiClient:
+class FakeRayActionsApiClient:
     def __init__(self) -> None:
         self.import_calls: list[list[dict[str, object]]] = []
 
@@ -35,7 +35,7 @@ class FakeCopilotActionsApiClient:
 
 
 def _action(name: str):  # type: ignore[no-untyped-def]
-    actions = build_copilot_actions(FakeCopilotActionsApiClient())
+    actions = build_ray_actions(FakeRayActionsApiClient())
     return next(a for a in actions if a.name == name)
 
 
@@ -54,11 +54,11 @@ async def test_run_risk_scan_action_formats_plural_correctly() -> None:
 
 
 async def test_run_risk_scan_action_handles_zero_new_anomalies() -> None:
-    class EmptyClient(FakeCopilotActionsApiClient):
+    class EmptyClient(FakeRayActionsApiClient):
         async def run_risk_scan(self, *, engagement_id: str) -> list[dict[str, object]]:
             return []
 
-    actions = build_copilot_actions(EmptyClient())
+    actions = build_ray_actions(EmptyClient())
     action = next(a for a in actions if a.name == "run_risk_scan")
     result = await action.handler(engagement_id="e1")
     assert action.result_formatter(result) == "Scan complete — no new anomalies flagged."

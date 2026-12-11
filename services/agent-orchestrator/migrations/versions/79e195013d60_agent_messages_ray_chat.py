@@ -1,6 +1,6 @@
-"""agent schema: messages (AI Copilot conversational chat)
+"""agent schema: messages (Ray conversational chat)
 
-The persistence layer for AI Copilot's chat thread — one row per turn, private per
+The persistence layer for Ray's chat thread — one row per turn, private per
 ``(engagement_id, user_id)``. Distinct from ``agent.runs``/``agent.hitl_interrupts``: a chat
 message is a lightweight conversational turn, not a graph invocation; when a turn hands off to a
 real investigation, ``run_id`` points at the (unmodified) run that pipeline creates, rather than

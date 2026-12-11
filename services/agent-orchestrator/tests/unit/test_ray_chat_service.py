@@ -1,4 +1,4 @@
-"""Tests for CopilotChatService — the chat router (answer / action / investigate) over a real
+"""Tests for RayChatService — the chat router (answer / action / investigate) over a real
 compiled investigation graph (fakes underneath, no network/database), mirroring
 test_orchestrator.py's own fixture construction so an "investigate" hand-off is genuinely
 exercised end-to-end, not stubbed out."""
@@ -8,10 +8,15 @@ from __future__ import annotations
 import pytest
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent_orchestrator.application.copilot_chat_service import CopilotAction, CopilotChatService
 from agent_orchestrator.application.orchestrator import OrchestrationService
+from agent_orchestrator.application.ray_chat_service import RayAction, RayChatService
 from agent_orchestrator.domain.agents import HitlDecision, MessageRole, MessageType, RunStatus
-from agent_orchestrator.domain.entities import AgentRun, HitlInterrupt, Message
+from agent_orchestrator.domain.entities import (
+    AgentRun,
+    HitlInterrupt,
+    Message,
+    RetrievedChunk,
+)
 from agent_orchestrator.shared.errors import NotFoundError, ValidationError
 from tests.conftest import FakeApiClient, FakeLlmClient
 
@@ -130,20 +135,24 @@ def _service(
     router_llm: FakeLlmClient,
     *,
     orchestration_llm: FakeLlmClient | None = None,
-    actions: list[CopilotAction] | None = None,
-) -> tuple[CopilotChatService, FakeMessageRepository, FakeHitlRepository]:
+    actions: list[RayAction] | None = None,
+) -> tuple[RayChatService, FakeMessageRepository, FakeHitlRepository]:
     message_repository = FakeMessageRepository()
     hitl_repository = FakeHitlRepository()
     orchestration = OrchestrationService(
         llm_client=orchestration_llm or FakeLlmClient(),
-        api_client=FakeApiClient(),
+        api_client=FakeApiClient(
+            chunks=[
+                RetrievedChunk(chunk_id="c1", document_id="d1", text="a cited draft", rank=0.5)
+            ],
+        ),
         run_repository=FakeRunRepository(),
         hitl_repository=hitl_repository,
         checkpointer=InMemorySaver(),
         default_model="fast-model",
         max_replans=2,
     )
-    service = CopilotChatService(
+    service = RayChatService(
         llm_client=router_llm,
         message_repository=message_repository,
         hitl_repository=hitl_repository,
@@ -189,21 +198,63 @@ async def test_send_message_answers_directly() -> None:
     assert "Generate report" in messages[1].content
 
 
-async def test_send_message_falls_back_to_answer_on_unparseable_router_response() -> None:
+async def test_send_message_refuses_on_unparseable_router_response() -> None:
+    # An unparseable router response is a refusal, never an answer: the
+    # model's raw text must not be persisted (or shown) as an assistant
+    # message — no chunk, no answer is a hard rule for engagement
+    # evidence, and an ungrounded answer would break it.
     router_llm = FakeLlmClient(default_text="Sure, click Reports then Generate report.")
-    service, _, _ = _service(router_llm)
+    service, messages_repo, _ = _service(router_llm)
 
     messages = await service.send_message(engagement_id="e1", user_id="u1", content="how do I do X")
 
+    assert len(messages) == 2
+    assert messages[1].role == MessageRole.ASSISTANT
     assert messages[1].message_type == MessageType.TEXT
-    assert "Generate report" in messages[1].content
+    assert "Generate report" not in messages[1].content
+    assert "couldn't work out how to handle that" in messages[1].content
+    assert messages[1].metadata is not None
+    assert messages[1].metadata["router_parse"] == "unparseable"
+    assert not any(
+        "Generate report" in m.content
+        for m in messages_repo.messages
+        if m.role == MessageRole.ASSISTANT
+    )
+
+
+async def test_send_message_refuses_on_malformed_and_unknown_router_json() -> None:
+    for router_text in (
+        '{"type": "answer", "content": "Go to Reports and click Generate report."',
+        '{"type": "teleport", "content": "Go to Reports and click Generate report."}',
+        '["answer"]',
+        # A sanctioned shape with empty content is a refusal too — it must
+        # not echo the raw JSON back as the assistant message.
+        '{"type": "answer", "content": ""}',
+        '{"type": "answer"}',
+    ):
+        router_llm = FakeLlmClient(default_text=router_text)
+        service, messages_repo, _ = _service(router_llm)
+
+        messages = await service.send_message(
+            engagement_id="e1", user_id="u1", content="how do I do X"
+        )
+
+        assert messages[1].role == MessageRole.ASSISTANT
+        assert "Generate report" not in messages[1].content
+        assert messages[1].metadata is not None
+        assert messages[1].metadata["router_parse"] == "unparseable"
+        assert not any(
+            "Generate report" in m.content
+            for m in messages_repo.messages
+            if m.role == MessageRole.ASSISTANT
+        )
 
 
 async def test_send_message_invokes_a_direct_action_grounded_in_the_real_result() -> None:
     async def fake_scan(*, engagement_id: str) -> dict[str, object]:
         return {"anomalies": [{"id": "a1"}, {"id": "a2"}]}
 
-    action = CopilotAction(
+    action = RayAction(
         name="run_risk_scan",
         description="run the anomaly scan",
         handler=fake_scan,
@@ -231,7 +282,7 @@ async def test_send_message_surfaces_a_real_action_failure_honestly() -> None:
     async def failing_action(*, engagement_id: str) -> dict[str, object]:
         raise RuntimeError("apps/api unreachable")
 
-    action = CopilotAction(
+    action = RayAction(
         name="run_risk_scan",
         description="run the anomaly scan",
         handler=failing_action,
@@ -334,3 +385,37 @@ async def test_list_messages_scopes_to_the_calling_user() -> None:
 
     assert len(messages) == 2  # this user's own user+assistant turn only
     assert all(m.user_id == "u1" for m in messages)
+
+
+async def test_send_message_passes_page_context_to_router_only() -> None:
+    router_llm = FakeLlmClient(
+        default_text='{"type": "answer", "content": "You are on the Models page."}'
+    )
+    service, _, _ = _service(router_llm)
+
+    messages = await service.send_message(
+        engagement_id="e1",
+        user_id="u1",
+        content="What am I looking at?",
+        page_context="Models — Model registry tab",
+    )
+
+    # The stored user message keeps the user's own words — the page context
+    # is routing context for this turn, not something the user said.
+    assert messages[0].content == "What am I looking at?"
+    # ...while the router prompt carries the page context for this turn only.
+    router_prompt = router_llm.message_calls[0]
+    user_turn = next(m for m in router_prompt if m.role == "user")
+    assert "[Page context: Models — Model registry tab]" in user_turn.content
+    assert "What am I looking at?" in user_turn.content
+
+
+async def test_send_message_without_page_context_has_no_prefix() -> None:
+    router_llm = FakeLlmClient(default_text='{"type": "answer", "content": "hi"}')
+    service, _, _ = _service(router_llm)
+
+    await service.send_message(engagement_id="e1", user_id="u1", content="hello")
+
+    router_prompt = router_llm.message_calls[0]
+    user_turn = next(m for m in router_prompt if m.role == "user")
+    assert user_turn.content == "hello"

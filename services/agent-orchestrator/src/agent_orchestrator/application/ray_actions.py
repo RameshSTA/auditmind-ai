@@ -1,5 +1,5 @@
-"""Builds the concrete list of :class:`CopilotAction`\\ s AI Copilot's chat router can dispatch
-to — one entry per direct-action tool registered under ``AgentRole.COPILOT_ACTIONS``
+"""Builds the concrete list of :class:`RayAction`\\ s Ray's chat router can dispatch
+to — one entry per direct-action tool registered under ``AgentRole.RAY_ACTIONS``
 (``application/tool_registry.py``), each a thin adapter over one confirmed
 :class:`HttpApiClient` method (``infrastructure/api_client.py``).
 
@@ -10,8 +10,8 @@ wiring — and so it stays independently unit-testable without constructing the 
 
 from __future__ import annotations
 
-from agent_orchestrator.application.copilot_chat_service import CopilotAction
-from agent_orchestrator.domain.ports import CopilotActionsApiClient
+from agent_orchestrator.application.ray_chat_service import RayAction
+from agent_orchestrator.domain.ports import RayActionsApiClient
 
 
 def _format_import_transactions(result: dict[str, object]) -> str:
@@ -52,10 +52,10 @@ def _format_generate_embeddings(result: dict[str, object]) -> str:
     return f"Embedded {count if isinstance(count, int) else 0} chunk(s)."
 
 
-def build_copilot_actions(api_client: CopilotActionsApiClient) -> list[CopilotAction]:
-    """One :class:`CopilotAction` per tool ``tool_registry.py`` grants ``AgentRole.COPILOT_ACTIONS``
+def build_ray_actions(api_client: RayActionsApiClient) -> list[RayAction]:
+    """One :class:`RayAction` per tool ``tool_registry.py`` grants ``AgentRole.RAY_ACTIONS``
     — list-returning methods get a tiny adapter that boxes the list into a dict
-    (``CopilotAction.handler`` is uniformly ``dict``-in/``dict``-out, so every result formatter has
+    (``RayAction.handler`` is uniformly ``dict``-in/``dict``-out, so every result formatter has
     the same shape to read from); the three that already return a dict are passed straight through.
     Takes the port, not the concrete ``HttpApiClient``, so this stays testable against a fake.
     """
@@ -77,37 +77,37 @@ def build_copilot_actions(api_client: CopilotActionsApiClient) -> list[CopilotAc
         return {"scores": scores}
 
     return [
-        CopilotAction(
+        RayAction(
             name="import_transactions",
             description="import a batch of transactions",
             handler=_import_transactions,
             result_formatter=_format_import_transactions,
         ),
-        CopilotAction(
+        RayAction(
             name="run_risk_scan",
             description="run the rule-engine anomaly scan",
             handler=_run_risk_scan,
             result_formatter=_format_risk_scan,
         ),
-        CopilotAction(
+        RayAction(
             name="compute_risk_scores",
             description="compute risk scores for this engagement's transactions",
             handler=_compute_risk_scores,
             result_formatter=_format_risk_scores,
         ),
-        CopilotAction(
+        RayAction(
             name="resolve_vendors",
             description="resolve vendor relationships from transaction data",
             handler=api_client.resolve_vendors,
             result_formatter=_format_resolve_vendors,
         ),
-        CopilotAction(
+        RayAction(
             name="generate_report",
             description="generate a new versioned report from confirmed findings",
             handler=api_client.generate_report,
             result_formatter=_format_generate_report,
         ),
-        CopilotAction(
+        RayAction(
             name="generate_embeddings",
             description="generate semantic search embeddings for a document",
             handler=api_client.generate_embeddings,

@@ -8,6 +8,7 @@ dependencies = [
     "uvicorn[standard]>=0.32,<0.33",
     "pydantic>=2.9,<3.0",
     "pydantic-settings>=2.6,<3.0",
+    "redis>=5.0,<6.0",
     "structlog>=24.4,<25.0",
     "sqlalchemy[asyncio]>=2.0,<2.1",
     "asyncpg>=0.30,<0.31",
@@ -43,6 +44,19 @@ dependencies = [
     # Model access goes through the LiteLLM gateway, never a provider SDK imported directly
     # (ADR-005) — see infrastructure/llm_client.py.
     "litellm>=1.77,<2.0",
+    # Observability: OTel SDK + auto-instrumentation, same Collector as apps/api (Phase 0) —
+    # same pins as apps/api so the two services' telemetry never drifts apart.
+    "opentelemetry-api>=1.27,<2.0",
+    "opentelemetry-sdk>=1.27,<2.0",
+    "opentelemetry-instrumentation-fastapi>=0.48b0",
+    "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
+    "opentelemetry-instrumentation-httpx>=0.48b0",
+    "opentelemetry-exporter-otlp-proto-grpc>=1.27,<2.0",
+    # Secrets manager (Phase 6): Azure Key Vault, consulted only when
+    # AGENT_AZURE_KEY_VAULT_URL is set — the SDK import is lazy
+    # (shared/secrets.py) so a vault-less deployment never needs it at runtime.
+    "azure-keyvault-secrets>=4.12,<5.0",
+    "azure-identity>=1.27,<2.0",
 ]
 
 [project.optional-dependencies]
@@ -51,6 +65,7 @@ dev = [
     "pytest-asyncio>=0.24,<0.25",
     "ruff>=0.7,<0.8",
     "mypy>=1.13,<2.0",
+    "fakeredis[lua]>=2.26,<3.0",
     "types-python-jose>=3.3,<4.0",
     "types-PyYAML>=6.0,<7.0",
     # Enforces the same hexagonal layering apps/api enforces — see [tool.importlinter].
@@ -73,11 +88,27 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "S"]
 # B008: FastAPI's dependency-injection convention is `param: T = Depends(...)` in the signature
 # itself — the documented, idiomatic pattern, not the mutable-default footgun this rule targets.
 # Matches apps/api/pyproject.toml's identical ignore.
-ignore = ["B008"]
+ignore = [
+    "B008",
+    # S101 (assert): used for mypy type narrowing, never for validation. S105: flags URL
+    # constants named TOKEN_URL, which are not secrets.
+    "S101",
+    "S105",
+    # Burn-down list: real findings in existing code, tracked in
+    # docs/engineering/SYSTEM_DESIGN_STANDARDS.md. New code must not add to them; remove an entry
+    # here once its last finding is fixed.
+    "S314",  # stdlib xml parsing of uploaded documents -> move to defusedxml
+    "S608",  # SQL built from strings -> confirm every identifier is allow-listed
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, use fixed passwords and build throwaway SQL; migrations are DDL strings.
+"tests/**" = ["S"]
+"migrations/**" = ["S608"]
 
 [tool.mypy]
 python_version = "3.12"

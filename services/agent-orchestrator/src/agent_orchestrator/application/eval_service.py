@@ -22,14 +22,19 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from agent_orchestrator.application.nodes import (
-    _EVALUATION_SYSTEM_PROMPT,
-    _parse_evaluation_score,
+from agent_orchestrator.application.json_validation import parse_judge_response
+from agent_orchestrator.application.prompt_adapters import (
+    EVAL_JUDGE_PROMPT,
+    render_portable,
 )
 from agent_orchestrator.application.retrieval_eval import evaluate_citations
 from agent_orchestrator.domain.entities import EvalRun, PromptMessage, RetrievedChunk
 from agent_orchestrator.domain.ports import EvalRunRepository, LlmClient
-from agent_orchestrator.shared.errors import LlmProviderNotConfiguredError
+from agent_orchestrator.shared.errors import (
+    GuardrailViolationError,
+    KillSwitchActiveError,
+    LlmProviderNotConfiguredError,
+)
 from agent_orchestrator.shared.logging import get_logger
 
 logger = get_logger(__name__)
@@ -77,11 +82,14 @@ class EvalRunService:
         *,
         repository: EvalRunRepository,
         llm_client: LlmClient | None = None,
-        default_model: str = "primary-model",
+        default_model: str = "audit-primary",
+        provider: str | None = None,
     ) -> None:
         self._repository = repository
         self._llm = llm_client
         self._model = default_model
+        # The prompt-adapter family the judge prompt is rendered for (``None`` = flat).
+        self._provider = provider
 
     async def _judge_score(self, case: EvalCase) -> float | None:
         """The LLM-as-judge score for one case, or ``None`` when no judge is available.
@@ -98,24 +106,51 @@ class EvalRunService:
             if case.passages
             else "No passages were supplied for this case."
         )
+        # The judge prompt is the portable skeleton rendered for this model's provider
+        # family — the same behaviour under Sonnet, Gemini or GPT-6, not a per-vendor
+        # re-authoring. The model is asked for strict JSON; the score is only accepted
+        # after server-side validation (``parse_judge_response``) — never trusted raw.
+        rendered = render_portable(EVAL_JUDGE_PROMPT, self._provider)
+        messages = [PromptMessage(role="system", content=rendered.system)]
+        if rendered.developer is not None:
+            messages.insert(0, PromptMessage(role="developer", content=rendered.developer))
+        messages.append(
+            PromptMessage(
+                role="user",
+                content=f"Answer:\n{case.answer}\n\nPassages:\n{passages}",
+            )
+        )
         try:
             response = await self._llm.complete(
-                messages=[
-                    PromptMessage(role="system", content=_EVALUATION_SYSTEM_PROMPT),
-                    PromptMessage(
-                        role="user",
-                        content=f"Answer:\n{case.answer}\n\nPassages:\n{passages}",
-                    ),
-                ],
+                messages=messages,
                 model=self._model,
             )
         except LlmProviderNotConfiguredError:
             logger.warning("eval_judge_unavailable", reason="llm_provider_not_configured")
             return None
-        return _parse_evaluation_score(response.text)
+        except (KillSwitchActiveError, GuardrailViolationError) as exc:
+            # A halted or guardrail-blocked judge degrades the same way an
+            # unconfigured one does: the run still completes with
+            # ``judge_available: false`` — evaluation must never fail because
+            # a safety gate did its job.
+            logger.warning("eval_judge_unavailable", reason=type(exc).__name__)
+            return None
+        score, errors = parse_judge_response(response.text)
+        if errors:
+            # A judge that cannot produce a valid score is unavailable, not a 0.0:
+            # 0.0 means "unsupported", and an unparseable response is not evidence of
+            # that — the run still completes with ``judge_available: false``.
+            logger.warning("eval_judge_invalid", errors=errors)
+            return None
+        return score
 
     async def run_evals(
-        self, *, engagement_id: str, cases: list[EvalCase], created_by: str | None
+        self,
+        *,
+        engagement_id: str,
+        cases: list[EvalCase],
+        created_by: str | None,
+        model_alias: str | None = None,
     ) -> EvalRun:
         """Evaluates every case (citation hygiene, plus the judge when available) and persists
         the run complete — ``status`` is always ``"completed"``: evaluation is synchronous, so a
@@ -138,13 +173,12 @@ class EvalRunService:
                     judge_score=judge_score,
                 )
             )
-        mean_coverage = (
-            sum(r.coverage for r in results) / len(results) if results else 0.0
-        )
+        mean_coverage = sum(r.coverage for r in results) / len(results) if results else 0.0
         aggregate: dict[str, Any] = {
             "mean_coverage": mean_coverage,
             "unknown_citation_count": sum(len(r.unknown_citations) for r in results),
             "judge_available": judge_ran,
+            "model_alias": model_alias,
             "cases": [r.to_dict() for r in results],
         }
         return await self._repository.create(
@@ -156,6 +190,7 @@ class EvalRunService:
                 pass_count=sum(1 for r in results if r.passed),
                 aggregate=aggregate,
                 created_by=created_by,
+                model_alias=model_alias,
             )
         )
 
@@ -164,3 +199,57 @@ class EvalRunService:
 
     async def get_run(self, run_id: str) -> EvalRun | None:
         return await self._repository.get_by_id(run_id)
+
+
+def _mean_or_none(values: list[float]) -> float | None:
+    return sum(values) / len(values) if values else None
+
+
+def _metric_values(runs: list[EvalRun], key: str) -> list[float]:
+    """The numeric values of one aggregate metric across runs that measured it."""
+    values: list[float] = []
+    for run in runs:
+        measured = run.aggregate.get(key)
+        if isinstance(measured, int | float):
+            values.append(float(measured))
+    return values
+
+
+def summarize_eval_runs_by_model(runs: list[EvalRun]) -> list[dict[str, Any]]:
+    """Per-model evaluation reporting over persisted eval runs — the A/B comparison surface.
+
+    Groups runs by the model alias they measured (``"unlabelled"`` for runs recorded before
+    Wave 1). Each row aggregates the run-level numbers the standing and retrieval evals
+    record: pass rate, mean citation precision/recall and abstention rate (standing runs
+    only), mean cost per task, and latency (mean of the runs' p50s, max of their p95s). A
+    metric is ``None`` when no run in the group measured it — an unmeasured metric is
+    unknown, never zero. Pure: no I/O, unit-tested directly.
+    """
+    by_model: dict[str, list[EvalRun]] = {}
+    for run in runs:
+        by_model.setdefault(run.model_alias or "unlabelled", []).append(run)
+    summaries: list[dict[str, Any]] = []
+    for model_alias in sorted(by_model):
+        group = by_model[model_alias]
+        case_count = sum(r.case_count for r in group)
+        pass_count = sum(r.pass_count for r in group)
+        p95s = _metric_values(group, "latency_p95_ms")
+        last_run_at = max((r.created_at for r in group if r.created_at is not None), default=None)
+        summaries.append(
+            {
+                "model_alias": model_alias,
+                "run_count": len(group),
+                "case_count": case_count,
+                "pass_count": pass_count,
+                "pass_rate": (pass_count / case_count) if case_count else None,
+                "citation_precision": _mean_or_none(_metric_values(group, "citation_precision")),
+                "citation_recall": _mean_or_none(_metric_values(group, "citation_recall")),
+                "abstention_rate": _mean_or_none(_metric_values(group, "abstention_rate")),
+                "mean_citation_coverage": _mean_or_none(_metric_values(group, "mean_coverage")),
+                "mean_cost_per_task_usd": _mean_or_none(_metric_values(group, "cost_per_task_usd")),
+                "latency_p50_ms": _mean_or_none(_metric_values(group, "latency_p50_ms")),
+                "latency_p95_ms": max(p95s) if p95s else None,
+                "last_run_at": last_run_at.isoformat() if last_run_at is not None else None,
+            }
+        )
+    return summaries

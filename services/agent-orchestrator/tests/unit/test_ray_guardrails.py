@@ -1,6 +1,6 @@
-"""Unit tests for the Copilot input guardrails in ``CopilotChatService.send_message``.
+"""Unit tests for the Ray input guardrails in ``RayChatService.send_message``.
 
-What Copilot did *before* this change: forwarded the raw message straight to the router LLM
+What Ray did *before* this change: forwarded the raw message straight to the router LLM
 with no scan at all (the graph's ``guardrail_in`` only protects investigation runs started
 via ``start_run``). These tests prove the new wiring: an injection input never reaches the
 LLM, a direct action, or an investigation; PII is redacted out of the text the router sees
@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent_orchestrator.application.copilot_chat_service import CopilotAction, CopilotChatService
 from agent_orchestrator.application.orchestrator import OrchestrationService
+from agent_orchestrator.application.ray_chat_service import RayAction, RayChatService
 from agent_orchestrator.domain.agents import HitlDecision, MessageRole, RunStatus
 from agent_orchestrator.domain.entities import AgentRun, HitlInterrupt, Message
 from tests.conftest import FakeApiClient, FakeLlmClient
@@ -130,8 +130,8 @@ def _service(
     router_llm: FakeLlmClient,
     *,
     run_repository: _FakeRunRepository | None = None,
-    actions: list[CopilotAction] | None = None,
-) -> tuple[CopilotChatService, FakeLlmClient, _FakeRunRepository]:
+    actions: list[RayAction] | None = None,
+) -> tuple[RayChatService, FakeLlmClient, _FakeRunRepository]:
     runs = run_repository or _FakeRunRepository()
     orchestration = OrchestrationService(
         llm_client=FakeLlmClient(),
@@ -142,7 +142,7 @@ def _service(
         default_model="fast-model",
         max_replans=2,
     )
-    service = CopilotChatService(
+    service = RayChatService(
         llm_client=router_llm,
         message_repository=_FakeMessageRepository(),
         hitl_repository=_FakeHitlRepository(),
@@ -181,7 +181,7 @@ async def test_injection_input_never_starts_an_investigation_or_action() -> None
         action_calls.append(engagement_id)
         return {}
 
-    action = CopilotAction(
+    action = RayAction(
         name="run_risk_scan",
         description="run the anomaly scan",
         handler=counting_action,
@@ -249,4 +249,9 @@ async def test_benign_input_is_forwarded_unchanged_with_no_redaction_note() -> N
     )
     assert forwarded_user_content == "How do I generate a report?"
     assert messages[0].metadata is None
-    assert messages[1].metadata is None
+    # The assistant message carries its provenance (Wave 2, item 3): which model
+    # and which router prompt produced it.
+    assert messages[1].metadata == {
+        "model": "fast-model",
+        "router_prompt": "ray-router-v1",
+    }

@@ -24,7 +24,7 @@ def bootstrap_rate_ci(
     if not outcomes:
         return None
 
-    rng = random.Random(seed)
+    rng = random.Random(seed)  # noqa: S311 - seeded statistics, not cryptography
     n = len(outcomes)
     point_estimate = sum(outcomes) / n
 

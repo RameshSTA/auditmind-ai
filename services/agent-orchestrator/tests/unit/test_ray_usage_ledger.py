@@ -1,4 +1,4 @@
-"""Usage-ledger wiring — ``CopilotChatService`` records each router LLM call in an
+"""Usage-ledger wiring — ``RayChatService`` records each router LLM call in an
 optional ``UsageLedger`` (``application/llm_usage.py``), and records nothing when
 no ledger is supplied. No routing, prompt, or reply change: the ledger is
 measurement only."""
@@ -7,20 +7,18 @@ from __future__ import annotations
 
 from langgraph.checkpoint.memory import InMemorySaver
 
-from agent_orchestrator.application.copilot_chat_service import CopilotChatService
 from agent_orchestrator.application.llm_usage import UsageLedger
 from agent_orchestrator.application.orchestrator import OrchestrationService
+from agent_orchestrator.application.ray_chat_service import RayChatService
 from tests.conftest import FakeApiClient, FakeLlmClient
-from tests.unit.test_copilot_chat_service import (
+from tests.unit.test_ray_chat_service import (
     FakeHitlRepository,
     FakeMessageRepository,
     FakeRunRepository,
 )
 
 
-def _service_with_ledger(
-    router_llm: FakeLlmClient, ledger: UsageLedger | None
-) -> CopilotChatService:
+def _service_with_ledger(router_llm: FakeLlmClient, ledger: UsageLedger | None) -> RayChatService:
     hitl_repository = FakeHitlRepository()
     orchestration = OrchestrationService(
         llm_client=FakeLlmClient(),
@@ -31,7 +29,7 @@ def _service_with_ledger(
         default_model="fast-model",
         max_replans=2,
     )
-    return CopilotChatService(
+    return RayChatService(
         llm_client=router_llm,
         message_repository=FakeMessageRepository(),
         hitl_repository=hitl_repository,
@@ -70,9 +68,7 @@ async def test_router_llm_call_is_recorded_in_the_ledger() -> None:
 
 async def test_two_turns_record_two_calls() -> None:
     ledger = UsageLedger()
-    router_llm = FakeLlmClient(
-        default_text='{"type": "answer", "content": "Here is the answer."}'
-    )
+    router_llm = FakeLlmClient(default_text='{"type": "answer", "content": "Here is the answer."}')
     service = _service_with_ledger(router_llm, ledger)
 
     await service.send_message(engagement_id="e1", user_id="u1", content="first question")
