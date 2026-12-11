@@ -364,3 +364,21 @@ def test_get_graph_rejects_an_out_of_range_limit(
     )
 
     assert response.status_code == 422
+
+
+def test_run_graph_tests_succeeds_with_imported_transactions_resolved_or_not(
+    client: TestClient, rsa_keypair: KeyMaterial, seeded_engagement: dict[str, str]
+) -> None:
+    """Regression: the Postgres fallback aggregated ``min(uuid)``, which PostgreSQL lacks, so
+    "Run graph tests" returned HTTP 500 as soon as an engagement had any transactions."""
+    engagement_id = seeded_engagement["engagement"]
+    headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
+    _import_transaction(client, headers, engagement_id, "Acme Corp", "100.00")
+    url = f"/v1/engagements/{engagement_id}/knowledge-graph/tests/run"
+
+    before_resolve = client.post(url, headers=headers, json={})
+    client.post(f"/v1/engagements/{engagement_id}/knowledge-graph/resolve", headers=headers)
+    after_resolve = client.post(url, headers=headers, json={})
+
+    assert before_resolve.status_code == 200, before_resolve.text
+    assert after_resolve.status_code == 200, after_resolve.text

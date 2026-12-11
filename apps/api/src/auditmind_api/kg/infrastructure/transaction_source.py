@@ -104,7 +104,7 @@ class PostgresVendorAttributeSource:
                 "     AS first_payment_transaction_id, "
                 "  MAX(transaction_date) AS last_payment_date, "
                 "  COUNT(*) AS payment_count, "
-                "  MIN(resolved.neo4j_entity_id) AS vendor_id "
+                "  MIN(resolved.neo4j_entity_id::text) AS vendor_id "  # PG has no min(uuid)
                 "FROM risk.transactions t "
                 "LEFT JOIN ("
                 "  SELECT DISTINCT ON (ec.normalized_name) ec.normalized_name, "
