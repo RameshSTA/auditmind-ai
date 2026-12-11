@@ -16,7 +16,7 @@
  * (letterhead, severity distribution, flagged evidence gaps) — every number they show is parsed
  * back out of the backend's own rendered text, nothing here is computed independently of it.
  */
-import { Children, isValidElement, useState, type ReactNode } from "react";
+import React, { Children, isValidElement, useState, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import ReactMarkdown from "react-markdown";
 import { Download, Printer } from "lucide-react";
@@ -188,6 +188,18 @@ const REPORT_MARKDOWN_COMPONENTS = {
   blockquote: ReportEvidenceQuote,
 };
 
+/** True when a report-generation failure is the unsigned-findings block (409) rather than any
+ * other error — the block names every unsigned finding in `problem.detail`, so it gets its own
+ * warning treatment instead of the generic error notice. */
+function isBlockedByUnsignedFindings(error: unknown): boolean {
+  const bff = error as { status?: number; problem?: { type?: string } };
+  return (
+    bff?.status === 409 &&
+    typeof bff?.problem?.type === "string" &&
+    bff.problem.type.endsWith("/unsigned-findings-block-report")
+  );
+}
+
 export function ReportsPanel({ engagementId }: { engagementId: string }) {
   const [selectedReportId, setSelectedReportId] = useState<string | null>(null);
   const queryClient = useQueryClient();
@@ -221,11 +233,23 @@ export function ReportsPanel({ engagementId }: { engagementId: string }) {
           Every confirmed finding at the moment of generation, compiled into a new immutable,
           versioned report. Generating again produces a new version — it never overwrites a prior
           one, so the exact state of confirmed findings at each point in time stays
-          reconstructable.
+          reconstructable. Generation is <strong>blocked while any finding is still unsigned
+          (draft)</strong> — confirm or reject each one on the Findings tab first; a rejected
+          finding does not block.
         </p>
         {generate.error ? (
           <div className="mt-3">
-            <ErrorNotice error={generate.error} />
+            {isBlockedByUnsignedFindings(generate.error) ? (
+              <div className="notice warn" role="alert">
+                <strong>Report generation blocked — unsigned findings</strong>
+                <div>
+                  {(generate.error as { problem?: { detail?: string } }).problem?.detail ??
+                    "Some findings are still unsigned (draft). Confirm or reject them on the Findings tab, then generate again."}
+                </div>
+              </div>
+            ) : (
+              <ErrorNotice error={generate.error} />
+            )}
           </div>
         ) : null}
 
@@ -386,7 +410,7 @@ function ReportDetailSection({
             </div>
             <div>
               <div className="kicker">Generated at</div>
-              <div className="mono mt-0.5">{new Date(data.generated_at).toLocaleString()}</div>
+              <div className="mono mt-0.5">{new Date(data.generated_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}</div>
             </div>
             <div>
               <div className="kicker">Version</div>

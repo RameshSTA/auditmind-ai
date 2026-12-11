@@ -1,5 +1,5 @@
 /**
- * Google AI footer — "Follow us" row, link columns, and a bottom wordmark bar.
+ * AuditMind footer — "Follow us" row, link columns, and a bottom wordmark bar.
  * Only LinkedIn and GitHub link to Ramesh's real profiles; X / YouTube / Instagram
  * are shown as plain text, not fake links to accounts that don't exist.
  */
@@ -20,7 +20,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
       { label: "Evidence search", href: "/engagements" },
       { label: "Risk & fraud detection", href: "/engagements" },
       { label: "Knowledge graph", href: "/engagements" },
-      { label: "AI Copilot", href: "/engagements" },
+      { label: "Ray", href: "/engagements" },
     ],
   },
   {
@@ -48,6 +48,14 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
       { label: "Audit trail", href: "/engagements" },
       { label: "Access control", href: "/settings" },
       { label: "Settings", href: "/settings" },
+    ],
+  },
+  {
+    heading: "Legal",
+    links: [
+      { label: "Privacy Notice", href: "/privacy" },
+      { label: "Terms of Use", href: "/terms" },
+      { label: "Trust Centre", href: "/trust-centre" },
     ],
   },
   {
@@ -86,7 +94,7 @@ export function Footer() {
           )}
         </div>
 
-        <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-6">
           {COLUMNS.map((col) => (
             <div key={col.heading}>
               <p className="text-sm font-medium text-ink">{col.heading}</p>

@@ -125,7 +125,7 @@ export async function apiFetchBinary(persona: DevPersona, path: string): Promise
 }
 
 /**
- * Unauthenticated request to the API — the only two callers are ``/v1/auth/register`` and
+ * Unauthenticated request to the API — the only callers are ``/v1/auth/register`` and
  * ``/v1/auth/login`` (`api/auth/*` Route Handlers), which are by definition the calls made
  * *before* an identity/token exists. Every other route on the API requires a bearer token; this
  * helper deliberately cannot attach one, so it can't accidentally be reused for an authenticated
@@ -139,6 +139,28 @@ export async function publicApiFetch<T>(path: string, body: unknown): Promise<T>
     body: JSON.stringify(body),
     cache: "no-store",
   });
+
+  if (!response.ok) {
+    let problem: ProblemDetail | null = null;
+    try {
+      problem = (await response.json()) as ProblemDetail;
+    } catch {
+      problem = null;
+    }
+    throw new ApiError(
+      response.status,
+      problem,
+      problem?.detail ?? `API request failed with status ${response.status}`,
+    );
+  }
+  return (await response.json()) as T;
+}
+
+/** Unauthenticated GET — the SSO start/providers calls, which happen before any identity
+ * exists. Same "no bearer token by construction" rule as `publicApiFetch`. */
+export async function publicApiGet<T>(path: string): Promise<T> {
+  const url = new URL(path, API_BASE_URL);
+  const response = await fetch(url, { method: "GET", cache: "no-store" });
 
   if (!response.ok) {
     let problem: ProblemDetail | null = null;

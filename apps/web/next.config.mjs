@@ -14,6 +14,9 @@
  */
 const nextConfig = {
   reactStrictMode: true,
+  // Phase 6: standalone output so the Docker image ships only the compiled
+  // server (apps/web/Dockerfile runtime stage copies `.next/standalone`).
+  output: "standalone",
 };
 
 export default nextConfig;

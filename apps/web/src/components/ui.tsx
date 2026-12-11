@@ -1,4 +1,5 @@
 /** Small presentational primitives shared across pages. Framework-free, no client state. */
+import React from "react";
 import type { FindingSeverity } from "@/lib/types";
 import type { BffError } from "@/lib/client-api";
 

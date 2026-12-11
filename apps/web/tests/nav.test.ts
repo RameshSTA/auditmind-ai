@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  copilotNavItem,
+  rayNavItem,
   engagementIdFromPathname,
   GLOBAL_NAV_ITEMS,
   workspaceNavItems,
@@ -24,21 +24,24 @@ describe("engagementIdFromPathname", () => {
 describe("nav items", () => {
   it("global nav links to real routes only", () => {
     for (const item of GLOBAL_NAV_ITEMS) {
-      expect(item.href).toMatch(/^\/(engagements|monitoring|settings)/);
+      expect(item.href).toMatch(/^\/(engagements|monitoring|trust-centre|settings)/);
     }
   });
-  it("workspace nav covers all nine workspaces, each under the engagement", () => {
+  it("workspace nav covers all fourteen workspaces, each under the engagement", () => {
     const items = workspaceNavItems("eng-1");
-    expect(items).toHaveLength(9);
+    expect(items).toHaveLength(14);
     for (const item of items) {
       expect(item.href.startsWith("/engagements/eng-1")).toBe(true);
     }
     expect(items.map((i) => i.key)).toContain("risk");
+    expect(items.map((i) => i.key)).toContain("xero-sync");
+    expect(items.map((i) => i.key)).toContain("scheduler");
+    expect(items.map((i) => i.key)).toContain("pbc");
   });
-  it("copilot nav is engagement-scoped and active on its own pages", () => {
-    const item = copilotNavItem("eng-1");
-    expect(item.href).toBe("/engagements/eng-1/copilot");
-    expect(item.isActive("/engagements/eng-1/copilot")).toBe(true);
+  it("ray nav is engagement-scoped and active on its own pages", () => {
+    const item = rayNavItem("eng-1");
+    expect(item.href).toBe("/engagements/eng-1/ray");
+    expect(item.isActive("/engagements/eng-1/ray")).toBe(true);
     expect(item.isActive("/engagements/eng-1/risk")).toBe(false);
   });
   it("dashboard is active only on the exact engagements list", () => {

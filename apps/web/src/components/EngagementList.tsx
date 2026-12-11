@@ -40,7 +40,7 @@ export function EngagementList() {
             <div className="kicker">Engagement · Your role: {m.role}</div>
             <div className="mt-1 text-lg font-semibold text-ink">{m.name}</div>
             <p className="muted mt-1">
-              Evidence, findings, risk &amp; fraud detection, reports, and AI Copilot for this
+              Evidence, findings, risk &amp; fraud detection, reports, and Ray for this
               engagement.
             </p>
           </div>

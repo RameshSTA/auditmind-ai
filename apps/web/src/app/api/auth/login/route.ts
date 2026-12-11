@@ -4,12 +4,16 @@
  * account-picker this replaces. The API never issues a token itself (see `dev-auth.ts`'s module
  * docstring); this route is the one place that turns "who the API says this is" into a session a
  * later request can mint a bearer token for.
+ *
+ * When the account needs a second factor, the API returns `mfa_required` with a single-use
+ * challenge id and no session — this route answers 202 with that challenge so the login form
+ * can show the authenticator-code step (`/api/auth/mfa` completes it).
  */
 import { NextResponse } from "next/server";
 
 import { ApiError, publicApiFetch } from "@/server/api-client";
 import type { AuthIdentity } from "@/lib/types";
-import { setSessionPersona } from "@/server/session";
+import { setSessionFromIdentity } from "@/server/session";
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => null);
@@ -25,14 +29,13 @@ export async function POST(request: Request) {
       email: body.email,
       password: body.password,
     });
-    await setSessionPersona({
-      id: identity.subject,
-      label: identity.display_name,
-      subject: identity.subject,
-      displayName: identity.display_name,
-      tokenRoles: identity.role ? [identity.role] : [],
-      note: identity.role ? `${identity.role} — ${identity.email}` : identity.email,
-    });
+    if (identity.mfa_required) {
+      return NextResponse.json(
+        { mfa_required: true, challenge_id: identity.mfa_challenge_id },
+        { status: 202 },
+      );
+    }
+    await setSessionFromIdentity(identity);
     return NextResponse.json({ ok: true });
   } catch (error) {
     if (error instanceof ApiError) {

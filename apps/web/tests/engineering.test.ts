@@ -32,6 +32,7 @@ function pipelineRun(partial: Partial<PipelineRun> & { id: string }): PipelineRu
     error: null,
     started_at: "2026-11-29T00:00:00Z",
     finished_at: "2026-11-29T00:01:00Z",
+    archived: false,
     ...partial,
   };
 }

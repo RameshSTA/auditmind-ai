@@ -7,7 +7,15 @@
  * this is deliberately for success confirmation, with an "error" variant reserved for feedback
  * about the toast-worthy action itself failing outside a form (never a replacement for ErrorNotice).
  */
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 type ToastVariant = "success" | "error";
 type ToastRecord = { id: number; message: string; variant: ToastVariant };

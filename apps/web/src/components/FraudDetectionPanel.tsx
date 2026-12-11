@@ -10,9 +10,11 @@
  * composite risk score, highest first — the actual point of a fraud-triage screen.
  */
 import { useQuery } from "@tanstack/react-query";
+import React, { useState } from "react";
 
 import { bffGet } from "@/lib/client-api";
 import type { Anomaly, FindingSeverity, RiskScore, TransactionRecord } from "@/lib/types";
+import { MlExplanationBox } from "@/components/MlExplanation";
 import { ErrorNotice, SeverityChip, SkeletonTable } from "@/components/ui";
 
 interface TriageRow {
@@ -157,35 +159,67 @@ export function FraudDetectionPanel({ engagementId }: { engagementId: string }) 
                 <th>Date</th>
                 <th>Risk score</th>
                 <th>Open anomalies</th>
+                <th></th>
               </tr>
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.transaction.id}>
-                  <td className="mono">{row.transaction.id.slice(0, 8)}…</td>
-                  <td className="mono">
-                    {row.transaction.amount} {row.transaction.currency}
-                  </td>
-                  <td className="muted">{row.transaction.transaction_date}</td>
-                  <td>
-                    {row.score ? (
-                      <span className="flex items-center gap-2">
-                        <strong>{row.score.score}</strong>
-                        <SeverityChip severity={severityBand(Number(row.score.score))} />
-                      </span>
-                    ) : (
-                      <span className="muted">Not scored</span>
-                    )}
-                  </td>
-                  <td className={row.openAnomalyCount > 0 ? "text-risk-critical" : "muted"}>
-                    {row.openAnomalyCount}
-                  </td>
-                </tr>
+                <TriageTableRow key={row.transaction.id} row={row} engagementId={engagementId} />
               ))}
             </tbody>
           </table>
         ) : null}
       </section>
     </div>
+  );
+}
+
+function TriageTableRow({
+  row,
+  engagementId,
+}: {
+  row: TriageRow;
+  engagementId: string;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <tr>
+        <td className="mono">{row.transaction.id.slice(0, 8)}…</td>
+        <td className="mono">
+          {row.transaction.amount} {row.transaction.currency}
+        </td>
+        <td className="muted">{row.transaction.transaction_date}</td>
+        <td>
+          {row.score ? (
+            <span className="flex items-center gap-2">
+              <strong>{row.score.score}</strong>
+              <SeverityChip severity={severityBand(Number(row.score.score))} />
+            </span>
+          ) : (
+            <span className="muted">Not scored</span>
+          )}
+        </td>
+        <td className={row.openAnomalyCount > 0 ? "text-risk-critical" : "muted"}>
+          {row.openAnomalyCount}
+        </td>
+        <td>
+          {row.score ? (
+            <button className="btn" onClick={() => setExpanded((v) => !v)}>
+              {expanded ? "Hide why" : "Why flagged?"}
+            </button>
+          ) : null}
+        </td>
+      </tr>
+      {expanded && row.score ? (
+        <tr>
+          <td colSpan={6}>
+            <div className="card fade-in max-w-[480px]">
+              <MlExplanationBox engagementId={engagementId} scoreId={row.score.id} />
+            </div>
+          </td>
+        </tr>
+      ) : null}
+    </>
   );
 }

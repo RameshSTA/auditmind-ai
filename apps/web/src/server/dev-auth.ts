@@ -162,6 +162,27 @@ export function assertDevAuthEnabled(): void {
 }
 
 /**
+ * Startup guard (Phase 0): fail the process when dev auth is switched on
+ * outside local dev. Called from `src/instrumentation.ts` (`register()`),
+ * which Next.js runs once at server startup — before any route serves
+ * traffic. Pure over its inputs so it is unit-testable without env
+ * mutation: `devAuth` is `AUDITMIND_DEV_AUTH`, `nodeEnv` is `NODE_ENV`.
+ *
+ * "Outside local dev" means `NODE_ENV !== "development"`: a production
+ * build (`next build` sets NODE_ENV=production) or any staging/preview
+ * deployment must never mint throwaway tokens a real API trusts.
+ */
+export function assertDevAuthAllowedHere(devAuth: string | undefined, nodeEnv: string | undefined): void {
+  if (devAuth === "1" && nodeEnv !== "development") {
+    throw new Error(
+      "AUDITMIND_DEV_AUTH=1 is only allowed when NODE_ENV=development; refusing to start " +
+        `with NODE_ENV=${nodeEnv ?? "unset"}. In a real deployment the OIDC/Entra BFF flow ` +
+        "replaces dev-auth entirely.",
+    );
+  }
+}
+
+/**
  * Mints a short-lived RS256 access token for a persona — the exact claim shape the API's
  * `decode_and_validate_token` checks (sub, aud, iss, exp, roles, tid).
  */

@@ -43,6 +43,26 @@ export async function bffPost<T>(path: string, body?: unknown): Promise<T> {
   );
 }
 
+export async function bffPatch<T>(path: string, body: unknown): Promise<T> {
+  return parse<T>(
+    await fetch(path, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  );
+}
+
+export async function bffPut<T>(path: string, body?: unknown): Promise<T> {
+  return parse<T>(
+    await fetch(path, {
+      method: "PUT",
+      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }),
+  );
+}
+
 export async function bffUpload<T>(path: string, formData: FormData): Promise<T> {
   return parse<T>(await fetch(path, { method: "POST", body: formData }));
 }
