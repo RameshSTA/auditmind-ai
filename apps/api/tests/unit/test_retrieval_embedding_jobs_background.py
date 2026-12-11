@@ -23,9 +23,10 @@ import pytest
 # (CI / full deps) the real module is used and nothing is stubbed. Same prologue as
 # test_retrieval_router.py.
 # pragma: no cover - light venv (the find_spec call below is the light-venv branch)
-if "sentence_transformers" not in sys.modules and importlib.util.find_spec(
-    "sentence_transformers"
-) is None:
+if (
+    "sentence_transformers" not in sys.modules
+    and importlib.util.find_spec("sentence_transformers") is None
+):
     _stub = ModuleType("sentence_transformers")
 
     class _StubSentenceTransformer:
@@ -67,9 +68,7 @@ class FakeService:
         self.fail_with = fail_with
         self.ran: list[dict[str, str]] = []
 
-    async def run_embedding_job(
-        self, *, job_id: str, engagement_id: str, document_id: str
-    ) -> None:
+    async def run_embedding_job(self, *, job_id: str, engagement_id: str, document_id: str) -> None:
         self.ran.append(
             {"job_id": job_id, "engagement_id": engagement_id, "document_id": document_id}
         )
@@ -89,9 +88,7 @@ def _patched_runner(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
     monkeypatch.setattr(dependencies_module, "get_session_factory", lambda: factory)
     monkeypatch.setattr(dependencies_module, "set_rls_user_context", _fake_set_rls)
-    monkeypatch.setattr(
-        dependencies_module, "build_retrieval_service", lambda s, g: service
-    )
+    monkeypatch.setattr(dependencies_module, "build_retrieval_service", lambda s, g: service)
     monkeypatch.setattr(dependencies_module, "get_embedding_generator", lambda: object())
     return {
         "session": session,

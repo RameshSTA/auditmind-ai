@@ -19,6 +19,7 @@ from auditmind_api.reporting.interface.schemas import (
 )
 from auditmind_api.shared.metrics import findings_created_total
 from auditmind_api.shared.roles import (
+    CAN_APPROVE_REPORTS,
     CAN_AUTHOR_FINDINGS,
     CAN_DISPOSITION_FINDINGS,
     CAN_READ_FINDINGS,
@@ -39,6 +40,9 @@ def _finding_response(finding: Finding) -> dict[str, object]:
         "created_by": finding.created_by,
         "disposition_reason": finding.disposition_reason,
         "reviewed_by": finding.reviewed_by,
+        "ai_model_alias": finding.ai_model_alias,
+        "ai_cost_usd": finding.ai_cost_usd,
+        "ai_fallback_used": finding.ai_fallback_used,
     }
 
 
@@ -52,6 +56,9 @@ def _report_response(report: Report) -> dict[str, object]:
         "finding_ids": list(report.finding_ids),
         "body_markdown": report.body_markdown,
         "exported_uri": report.exported_uri,
+        "status": report.status,
+        "reviewed_by": report.reviewed_by,
+        "reviewed_at": report.reviewed_at.isoformat() if report.reviewed_at else None,
     }
 
 
@@ -76,6 +83,9 @@ async def create_finding(
         severity=body.severity,
         control_id=body.control_id,
         created_by=db_user.id,
+        ai_model_alias=body.ai_model_alias,
+        ai_cost_usd=body.ai_cost_usd,
+        ai_fallback_used=body.ai_fallback_used,
     )
     findings_created_total.add(1, {"severity": finding.severity.value})
     return _finding_response(finding)
@@ -117,15 +127,24 @@ async def attach_evidence(
     membership: EngagementMembership = Depends(require_engagement_member(*CAN_AUTHOR_FINDINGS)),
     reporting_service: ReportingService = Depends(get_reporting_service),
 ) -> dict[str, object]:
-    """Attaches one citation to a finding — the citation graph FR-8.1/AC-05 require."""
+    """Attaches one citation to a finding — the citation graph FR-8.1/AC-05 require.
+    ``document_id`` + ``bbox`` (Wave A) name the image document behind the citation
+    and the cited span's box on its page; both are optional and text-only evidence
+    omits them."""
     evidence = await reporting_service.attach_evidence(
-        finding_id=finding_id, chunk_id=body.chunk_id, citation_text=body.citation_text
+        finding_id=finding_id,
+        chunk_id=body.chunk_id,
+        citation_text=body.citation_text,
+        document_id=body.document_id,
+        bbox=body.bbox,
     )
     return {
         "id": evidence.id,
         "finding_id": evidence.finding_id,
         "chunk_id": evidence.chunk_id,
         "citation_text": evidence.citation_text,
+        "document_id": evidence.document_id,
+        "bbox": evidence.bbox,
     }
 
 
@@ -137,7 +156,14 @@ async def list_finding_evidence(
 ) -> list[dict[str, object]]:
     evidence = await reporting_service.list_finding_evidence(finding_id)
     return [
-        {"id": e.id, "chunk_id": e.chunk_id, "citation_text": e.citation_text} for e in evidence
+        {
+            "id": e.id,
+            "chunk_id": e.chunk_id,
+            "citation_text": e.citation_text,
+            "document_id": e.document_id,
+            "bbox": e.bbox,
+        }
+        for e in evidence
     ]
 
 
@@ -185,6 +211,12 @@ async def generate_report(
 ) -> dict[str, object]:
     """Compiles every currently-confirmed finding into a new versioned report (FR-8.1).
 
+    BLOCKED with a 409 while any finding for the engagement is still unsigned (draft) — the
+    error names every unsigned finding, so the caller knows what to disposition first. A
+    rejected finding does not block (it was dispositioned). Each finding renders with its
+    evidence bundle and disposition history, plus the AI-evaluation section and the mandatory
+    limitations section.
+
     ``exported_uri`` is null in this response regardless — a PDF is rendered lazily, on the first
     call to the ``/pdf`` route below, not eagerly at generation time (most reports are read on
     screen and never exported at all).
@@ -211,6 +243,42 @@ async def get_report(
     reporting_service: ReportingService = Depends(get_reporting_service),
 ) -> dict[str, object]:
     report = await reporting_service.get_report(report_id)
+    return _report_response(report)
+
+
+@router.post("/v1/engagements/{engagement_id}/reports/{report_id}/approve")
+async def approve_report(
+    report_id: str,
+    membership: EngagementMembership = Depends(require_engagement_member(*CAN_APPROVE_REPORTS)),
+    user: User = Depends(get_current_db_user),
+    reporting_service: ReportingService = Depends(get_reporting_service),
+) -> dict[str, object]:
+    """Approves a generated report. Compliance Manager / CAE only, draft-only,
+    and never the report's own author (four-eyes — enforced in the service)."""
+    report = await reporting_service.review_report(
+        report_id=report_id,
+        engagement_id=membership.engagement_id,
+        reviewed_by=user.id,
+        approve=True,
+    )
+    return _report_response(report)
+
+
+@router.post("/v1/engagements/{engagement_id}/reports/{report_id}/reject")
+async def reject_report(
+    report_id: str,
+    membership: EngagementMembership = Depends(require_engagement_member(*CAN_APPROVE_REPORTS)),
+    user: User = Depends(get_current_db_user),
+    reporting_service: ReportingService = Depends(get_reporting_service),
+) -> dict[str, object]:
+    """Rejects a generated report. Same gates as approve: senior roles only,
+    draft-only, never the author."""
+    report = await reporting_service.review_report(
+        report_id=report_id,
+        engagement_id=membership.engagement_id,
+        reviewed_by=user.id,
+        approve=False,
+    )
     return _report_response(report)
 
 

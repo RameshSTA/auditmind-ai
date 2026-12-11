@@ -130,9 +130,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -345,9 +343,9 @@ def test_auditor_can_disposition_an_anomaly(
             ]
         },
     )
-    anomaly_id = client.post(
-        f"/v1/engagements/{engagement_id}/risk/scan", headers=headers
-    ).json()[0]["id"]
+    anomaly_id = client.post(f"/v1/engagements/{engagement_id}/risk/scan", headers=headers).json()[
+        0
+    ]["id"]
 
     response = client.post(
         f"/v1/engagements/{engagement_id}/anomalies/{anomaly_id}/disposition",
@@ -366,9 +364,7 @@ def test_compliance_manager_cannot_disposition_an_anomaly(
     restriction applied to confirming/rejecting a finding."""
     engagement_id = seeded_engagement["engagement"]
     auditor_headers = _auth_header(rsa_keypair, seeded_engagement["auditor_user"])
-    compliance_headers = _auth_header(
-        rsa_keypair, seeded_engagement["compliance_manager_user"]
-    )
+    compliance_headers = _auth_header(rsa_keypair, seeded_engagement["compliance_manager_user"])
     client.post(
         f"/v1/engagements/{engagement_id}/transactions",
         headers=auditor_headers,
@@ -405,9 +401,9 @@ def test_dispositioning_an_already_dispositioned_anomaly_is_rejected(
             ]
         },
     )
-    anomaly_id = client.post(
-        f"/v1/engagements/{engagement_id}/risk/scan", headers=headers
-    ).json()[0]["id"]
+    anomaly_id = client.post(f"/v1/engagements/{engagement_id}/risk/scan", headers=headers).json()[
+        0
+    ]["id"]
     client.post(
         f"/v1/engagements/{engagement_id}/anomalies/{anomaly_id}/disposition",
         headers=headers,

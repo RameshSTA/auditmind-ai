@@ -17,11 +17,21 @@ class CreateFindingRequest(BaseModel):
     description: str = Field(min_length=1)
     severity: FindingSeverity
     control_id: str | None = None
+    # Wave 1 cost attribution (agent-drafted findings only): the serving model alias,
+    # that call's priced cost, and whether a fallback served it. Manual findings omit
+    # all three.
+    ai_model_alias: str | None = None
+    ai_cost_usd: float | None = Field(default=None, ge=0)
+    ai_fallback_used: bool = False
 
 
 class AttachEvidenceRequest(BaseModel):
     chunk_id: str
     citation_text: str = Field(min_length=1)
+    # Wave A — image evidence: the image document behind the citation
+    # and the cited span's bounding box on its page.
+    document_id: str | None = None
+    bbox: dict[str, float] | None = None
 
 
 class RejectFindingRequest(BaseModel):

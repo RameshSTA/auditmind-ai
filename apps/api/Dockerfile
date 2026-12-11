@@ -43,6 +43,13 @@ RUN pip install --no-cache-dir --prefix=/install .
 
 FROM python:3.12.10-slim AS runtime
 
+# tesseract-ocr is a runtime dependency: the ingestion OCR adapter
+# (infrastructure/ocr.py) shells out to the system `tesseract` binary for
+# scanned, image-only PDFs. Without it those uploads fail loudly as
+# OcrUnavailableError rather than silently ingesting an empty document.
+RUN apt-get update && apt-get install --no-install-recommends -y tesseract-ocr && \
+    rm -rf /var/lib/apt/lists/*
+
 # Non-root user (OWASP A05 — Security Misconfiguration).
 RUN groupadd --gid 1000 auditmind && \
     useradd --uid 1000 --gid auditmind --shell /usr/sbin/nologin --create-home auditmind

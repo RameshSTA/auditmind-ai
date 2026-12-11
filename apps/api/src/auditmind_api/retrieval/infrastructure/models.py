@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -52,9 +53,7 @@ class EmbeddingJobModel(Base):
     __tablename__ = "embedding_jobs"
     __table_args__ = {"schema": "retrieval"}
 
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
-    )
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     engagement_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("identity.engagements.id"), nullable=False, index=True
     )
@@ -64,5 +63,34 @@ class EmbeddingJobModel(Base):
     status: Mapped[str] = mapped_column(String, nullable=False, default="pending")
     embedded_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RetrievalTraceModel(Base):
+    """One hybrid search, recorded so a reviewer can re-perform it — the persisted
+    form of the domain ``RetrievalTrace``. Legs/fused/reranked are JSONB: the trace
+    is a write-once audit record, never queried by leg contents."""
+
+    __tablename__ = "retrieval_traces"
+    __table_args__ = {"schema": "retrieval"}
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    engagement_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("identity.engagements.id"), nullable=False, index=True
+    )
+    query: Mapped[str] = mapped_column(Text, nullable=False)
+    query_type: Mapped[str] = mapped_column(String, nullable=False)
+    filters: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False, default=dict)
+    top_k: Mapped[int] = mapped_column(Integer, nullable=False)
+    keyword_leg: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
+    semantic_leg: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
+    fused: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
+    reranked: Mapped[list[Any]] = mapped_column(JSON, nullable=False, default=list)
+    reranker: Mapped[str | None] = mapped_column(String, nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("identity.users.id"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

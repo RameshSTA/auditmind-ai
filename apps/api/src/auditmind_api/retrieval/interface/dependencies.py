@@ -16,11 +16,17 @@ from auditmind_api.retrieval.infrastructure.bge_m3_embedding_generator import (
     BgeM3EmbeddingGenerator,
 )
 from auditmind_api.retrieval.infrastructure.chunk_text_source import PostgresChunkTextSource
+from auditmind_api.retrieval.infrastructure.cross_encoder_reranker import (
+    CrossEncoderReranker,
+)
 from auditmind_api.retrieval.infrastructure.embedding_index import PgVectorChunkIndex
 from auditmind_api.retrieval.infrastructure.embedding_job_repository import (
     PostgresEmbeddingJobRepository,
 )
 from auditmind_api.retrieval.infrastructure.search_index import PostgresFullTextSearchIndex
+from auditmind_api.retrieval.infrastructure.trace_repository import (
+    PostgresRetrievalTraceRepository,
+)
 from auditmind_api.shared.database import get_db_session, get_session_factory, set_rls_user_context
 
 logger = structlog.get_logger(__name__)
@@ -38,6 +44,11 @@ def build_retrieval_service(
         embedding_generator=embedding_generator,
         chunk_vector_index=PgVectorChunkIndex(session),
         embedding_job_repository=PostgresEmbeddingJobRepository(session),
+        # The real cross-encoder (loaded lazily on first rerank); a load
+        # failure degrades to the deterministic local reranker inside the
+        # service — see the adapter's docstring.
+        reranker=CrossEncoderReranker(),
+        trace_repository=PostgresRetrievalTraceRepository(session),
     )
 
 
@@ -105,9 +116,52 @@ async def run_embedding_job_in_background(
         await session.commit()
 
 
+EMBEDDING_QUEUE = "embedding"
+
+
+async def enqueue_embedding_job(
+    *, job_id: str, engagement_id: str, document_id: str, user_id: str
+) -> None:
+    """Queue-backed replacement for the in-process runner: records a durable job that
+    ``scripts/run_worker.py`` picks up. ``dedupe_key`` is the embedding job id, so a repeated
+    enqueue (a retry click) never queues the same job twice while it is still open."""
+    from auditmind_api.shared.jobs import get_job_queue
+
+    await get_job_queue().enqueue(
+        EMBEDDING_QUEUE,
+        {
+            "job_id": job_id,
+            "engagement_id": engagement_id,
+            "document_id": document_id,
+            "user_id": user_id,
+        },
+        max_attempts=3,
+        dedupe_key=job_id,
+    )
+
+
+async def handle_embedding_queue_job(job: Any) -> None:
+    """Worker-side handler. The embedding job row carries its own failed status and error, so
+    the runner swallows failures; a payload without the needed ids is permanent."""
+    from auditmind_api.shared.jobs import PermanentJobError
+
+    try:
+        kwargs = {
+            key: str(job.payload[key])
+            for key in ("job_id", "engagement_id", "document_id", "user_id")
+        }
+    except KeyError as exc:
+        raise PermanentJobError(f"missing payload field {exc}") from exc
+    await run_embedding_job_in_background(**kwargs)
+
+
 def get_embedding_job_background_runner() -> Callable[..., Coroutine[Any, Any, None]]:
     """Returns the background-task callable for embedding jobs as a dependency, so tests can
     override this one callable with a fake (driving their fake service) without ever
     touching the real session factory — the same override seam every other service in
     this codebase gets via ``app.dependency_overrides``."""
+    from auditmind_api.shared.settings import get_settings
+
+    if get_settings().job_backend == "queue":
+        return enqueue_embedding_job
     return run_embedding_job_in_background

@@ -31,7 +31,7 @@ def normalized_vendor_name(transaction: Transaction) -> str | None:
     ``normalize_vendor_name`` — trimmed, case-folded. Re-implemented here rather than imported
     from ``rules.py`` because feature-building and rule-evaluation are conceptually independent
     consumers of the same raw field, not because the logic itself needs to differ; kept identical
-    on purpose so a feature and a rule agree on what counts as "the same vendor.\""""
+    on purpose so a feature and a rule agree on what counts as "the same vendor.\" """
     raw_name = transaction.raw_payload.get("vendor_name")
     if not isinstance(raw_name, str) or not raw_name.strip():
         return None
@@ -88,9 +88,7 @@ def build_feature_matrix(
             if txn.amount >= _ROUND_DOLLAR_MINIMUM and txn.amount % _ROUND_DOLLAR_MULTIPLE == 0
             else 0.0
         )
-        is_near_threshold = (
-            1.0 if structuring_floor <= txn.amount < structuring_threshold else 0.0
-        )
+        is_near_threshold = 1.0 if structuring_floor <= txn.amount < structuring_threshold else 0.0
         day_of_month_fraction = (txn.transaction_date.day - 1) / 30.0
 
         vendor = normalized_vendor_name(txn)

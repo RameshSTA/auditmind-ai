@@ -136,9 +136,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -151,9 +149,7 @@ def client(
     )
     monkeypatch.setenv("AUDITMIND_NEO4J_URI", os.environ["AUDITMIND_NEO4J_URI"])
     monkeypatch.setenv("AUDITMIND_NEO4J_USER", os.environ.get("AUDITMIND_NEO4J_USER", "neo4j"))
-    monkeypatch.setenv(
-        "AUDITMIND_NEO4J_PASSWORD", os.environ.get("AUDITMIND_NEO4J_PASSWORD", "")
-    )
+    monkeypatch.setenv("AUDITMIND_NEO4J_PASSWORD", os.environ.get("AUDITMIND_NEO4J_PASSWORD", ""))
     monkeypatch.setenv("AUDITMIND_BLOB_STORAGE_ROOT", str(tmp_path / "blobs"))
     get_settings.cache_clear()
 

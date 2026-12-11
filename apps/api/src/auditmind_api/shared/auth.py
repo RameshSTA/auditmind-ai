@@ -125,6 +125,20 @@ def _extract_bearer_token(request: Request) -> str:
     return auth_header.split(" ", 1)[1].strip()
 
 
+def get_optional_bearer_token(request: Request) -> str | None:
+    """The raw bearer <redacted> for this request, or ``None`` when the request
+    carries none — never raises. Service-to-service legs that forward the
+    *caller's own* token (the agent-orchestrator vision endpoint, which
+    validates the same token independently) use this: without a token the
+    downstream call is unauthenticated and fails there, honestly, rather
+    than this service minting a credential of its own."""
+    auth_header = request.headers.get("authorization")
+    if not auth_header or not auth_header.lower().startswith("bearer "):
+        return None
+    token = auth_header.split(" ", 1)[1].strip()
+    return token or None
+
+
 async def get_current_user(
     request: Request,
     settings: Settings = Depends(get_settings),

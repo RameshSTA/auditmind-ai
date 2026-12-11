@@ -14,8 +14,30 @@ class FakeAuditEventRepository:
         self.events.append(event)
         return event
 
-    async def list_for_engagement(self, engagement_id: str) -> list[AuditEvent]:
-        return [e for e in self.events if e.engagement_id == engagement_id]
+    async def list_for_engagement(
+        self,
+        engagement_id: str,
+        *,
+        action: str | None = None,
+        actor_id: str | None = None,
+        subject_type: str | None = None,
+        limit: int = 200,
+    ) -> list[AuditEvent]:
+        events = [e for e in self.events if e.engagement_id == engagement_id]
+        if action is not None:
+            events = [e for e in events if e.action == action]
+        if actor_id is not None:
+            events = [e for e in events if e.actor_id == actor_id]
+        if subject_type is not None:
+            events = [e for e in events if e.subject_type == subject_type]
+        # Newest first, matching the real repository's ordering.
+        events.sort(key=lambda e: (e.occurred_at, e.id), reverse=True)
+        return events[:limit]
+
+    async def list_for_verification(self, engagement_id: str) -> list[AuditEvent]:
+        events = [e for e in self.events if e.engagement_id == engagement_id]
+        events.sort(key=lambda e: (e.occurred_at, e.id))
+        return events
 
 
 async def test_record_event_persists_actor_action_and_state() -> None:

@@ -66,7 +66,13 @@ class FakeAnomalyRepository:
         ]
 
     async def update_disposition(
-        self, *, anomaly_id: str, status: AnomalyStatus, reviewed_by: str, reviewed_at: datetime
+        self,
+        *,
+        anomaly_id: str,
+        status: AnomalyStatus,
+        reviewed_by: str,
+        reviewed_at: datetime,
+        disposition_reason: str | None = None,
     ) -> None:
         existing = self.anomalies[anomaly_id]
         self.anomalies[anomaly_id] = Anomaly(
@@ -80,6 +86,7 @@ class FakeAnomalyRepository:
             details=existing.details,
             reviewed_by=reviewed_by,
             reviewed_at=reviewed_at,
+            disposition_reason=disposition_reason,
         )
 
 
@@ -124,6 +131,12 @@ class FakeRiskScoreRepository:
 
     async def list_for_engagement(self, engagement_id: str) -> list[RiskScore]:
         return [s for s in self.scores.values() if s.engagement_id == engagement_id]
+
+    async def get(self, score_id: str) -> RiskScore | None:
+        for s in self.scores.values():
+            if s.id == score_id:
+                return s
+        return None
 
 
 class FakeVendorCentralitySource:
@@ -281,7 +294,10 @@ async def test_scan_rescans_after_the_prior_anomaly_is_dispositioned(
     first_scan = await service.scan_for_anomalies(engagement_id="eng-1")
     round_dollar = next(a for a in first_scan if a.anomaly_type == AnomalyType.ROUND_DOLLAR)
     await service.disposition_anomaly(
-        anomaly_id=round_dollar.id, status=AnomalyStatus.FALSE_POSITIVE, reviewed_by="reviewer-1"
+        anomaly_id=round_dollar.id,
+        status=AnomalyStatus.FALSE_POSITIVE,
+        reviewed_by="reviewer-1",
+        reason="Legitimate round payment — monthly retainer.",
     )
 
     second_scan = await service.scan_for_anomalies(engagement_id="eng-1")
@@ -427,9 +443,7 @@ async def test_compute_risk_scores_incorporates_graph_centrality_for_a_known_ven
     )
     await service.import_transactions(
         engagement_id="eng-1",
-        records=[
-            transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))
-        ],
+        records=[transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))],
         created_by="user-1",
     )
 
@@ -449,9 +463,7 @@ async def test_compute_risk_scores_omits_graph_centrality_when_vendor_unresolved
     service = make_service(transaction_repo, anomaly_repo)
     await service.import_transactions(
         engagement_id="eng-1",
-        records=[
-            transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))
-        ],
+        records=[transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))],
         created_by="user-1",
     )
 
@@ -472,9 +484,7 @@ async def test_compute_risk_scores_still_scores_when_the_graph_store_is_down(
     )
     await service.import_transactions(
         engagement_id="eng-1",
-        records=[
-            transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))
-        ],
+        records=[transaction_record(amount="500.00", transaction_date=date(2026, 1, 1))],
         created_by="user-1",
     )
 

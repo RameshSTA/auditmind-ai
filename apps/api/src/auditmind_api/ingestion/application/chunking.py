@@ -13,6 +13,8 @@ budget could replace this without changing the paragraph-boundary logic.
 
 from __future__ import annotations
 
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 DEFAULT_TARGET_WORDS = 375  # approximates ~500 tokens at ~0.75 tokens/word
@@ -25,6 +27,70 @@ class TextChunk:
     text: str
     char_start: int
     char_end: int
+    # Audit-unit provenance (Wave 2, item 1) — populated by ``annotate_chunks``,
+    # not by the splitter itself: which audit unit this chunk belongs to
+    # (``invoice`` / ``contract_clause`` / ``statement_line`` / ``general``),
+    # the unit's reference (e.g. ``INV-10456``), and the page/line span of the
+    # chunk in the source document. ``page_number`` counts ``\f`` form feeds
+    # (PDF page breaks) from the document start, 1-based; ``line_start`` /
+    # ``line_end`` are 1-based line numbers in the extracted text.
+    unit_type: str = "general"
+    unit_ref: str | None = None
+    page_number: int | None = None
+    line_start: int | None = None
+    line_end: int | None = None
+
+
+_INVOICE_RE = re.compile(r"\bINV[- ]?\d{4,}\b", re.IGNORECASE)
+_CLAUSE_RE = re.compile(r"\b(?:clause|section|article)\s+(\d+(?:\.\d+)?)\b", re.IGNORECASE)
+_STATEMENT_LINE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b.*\$?\s?\d[\d,]*\.\d{2}\b")
+
+
+def _detect_unit(text: str) -> tuple[str, str | None]:
+    """The audit unit a piece of text belongs to: an invoice reference wins
+    (one invoice = one audit unit), then a contract clause, then a dated
+    statement line carrying an amount, then ``general`` prose."""
+    invoice = _INVOICE_RE.search(text)
+    if invoice:
+        return "invoice", invoice.group(0).upper().replace(" ", "")
+    clause = _CLAUSE_RE.search(text)
+    if clause:
+        return "contract_clause", clause.group(0)
+    if _STATEMENT_LINE_RE.search(text):
+        return "statement_line", None
+    return "general", None
+
+
+def annotate_chunks(text: str, chunks: Sequence[TextChunk]) -> list[TextChunk]:
+    """Annotates already-split chunks with audit-unit provenance, computed from
+    the chunk's character offsets in the full extracted text — the splitter's
+    offsets are exact for whole paragraphs (see module docstring), so the
+    derived page/line numbers are exact too. A chunk spanning two units takes
+    the unit of its first line (the unit it opens in); the page is the count
+    of form feeds before the chunk start, +1."""
+    annotated: list[TextChunk] = []
+    for chunk in chunks:
+        # A form feed is a page break: a chunk starting *at* the feed starts on
+        # the new page, so the feed at the chunk's own start counts as well.
+        page_number = text.count("\f", 0, chunk.char_start) + 1
+        if text[chunk.char_start : chunk.char_start + 1] == "\f":
+            page_number += 1
+        line_start = text.count("\n", 0, chunk.char_start) + 1
+        line_end = text.count("\n", 0, chunk.char_end) + 1
+        unit_type, unit_ref = _detect_unit(chunk.text)
+        annotated.append(
+            TextChunk(
+                text=chunk.text,
+                char_start=chunk.char_start,
+                char_end=chunk.char_end,
+                unit_type=unit_type,
+                unit_ref=unit_ref,
+                page_number=page_number,
+                line_start=line_start,
+                line_end=line_end,
+            )
+        )
+    return annotated
 
 
 def chunk_text(

@@ -171,9 +171,7 @@ async def test_admin_can_see_both_engagements_investigations(
     """
     async with admin_engine.connect() as conn:
         result = await conn.execute(
-            text(
-                "SELECT id FROM investigations.investigations WHERE id IN (:i1, :i2)"
-            ),
+            text("SELECT id FROM investigations.investigations WHERE id IN (:i1, :i2)"),
             {
                 "i1": two_engagements_with_investigations["investigation_1"],
                 "i2": two_engagements_with_investigations["investigation_2"],

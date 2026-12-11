@@ -38,6 +38,9 @@ def _to_finding_entity(model: FindingModel) -> Finding:
         disposition_reason=model.disposition_reason,
         reviewed_by=str(model.reviewed_by) if model.reviewed_by else None,
         reviewed_at=model.reviewed_at,
+        ai_model_alias=model.ai_model_alias,
+        ai_cost_usd=model.ai_cost_usd,
+        ai_fallback_used=bool(model.ai_fallback_used),
     )
 
 
@@ -49,6 +52,8 @@ def _to_evidence_entity(model: FindingEvidenceModel) -> FindingEvidence:
         chunk_id=str(model.chunk_id),
         citation_text=model.citation_text,
         created_at=model.created_at,
+        document_id=str(model.document_id) if model.document_id else None,
+        bbox=dict(model.bbox) if model.bbox else None,
     )
 
 
@@ -66,6 +71,9 @@ class PostgresFindingRepository:
             severity=finding.severity.value,
             status=finding.status.value,
             created_by=finding.created_by,
+            ai_model_alias=finding.ai_model_alias,
+            ai_cost_usd=finding.ai_cost_usd,
+            ai_fallback_used=finding.ai_fallback_used,
         )
         self._session.add(model)
         await self._session.flush()
@@ -125,6 +133,8 @@ class PostgresFindingEvidenceRepository:
             engagement_id=evidence.engagement_id,
             chunk_id=evidence.chunk_id,
             citation_text=evidence.citation_text,
+            document_id=evidence.document_id,
+            bbox=dict(evidence.bbox) if evidence.bbox else None,
         )
         self._session.add(model)
         await self._session.flush()
@@ -201,6 +211,18 @@ class PostgresReportRepository:
         )
         await self._session.flush()
 
+    async def set_review(self, *, report_id: str, status: str, reviewed_by: str) -> Report | None:
+        """Records an approval decision (``approved`` / ``rejected``) with the
+        reviewer and time. The caller owns the draft-only and four-eyes rules;
+        this method writes the decision and returns the updated report."""
+        await self._session.execute(
+            update(ReportModel)
+            .where(ReportModel.id == report_id)
+            .values(status=status, reviewed_by=uuid.UUID(reviewed_by), reviewed_at=func.now())
+        )
+        await self._session.flush()
+        return await self.get(report_id)
+
     async def _finding_ids_for_reports(self, report_ids: list[str]) -> dict[str, list[str]]:
         if not report_ids:
             return {}
@@ -223,4 +245,7 @@ class PostgresReportRepository:
             finding_ids=tuple(finding_ids),
             body_markdown=model.body_markdown,
             exported_uri=model.exported_uri,
+            status=model.status,
+            reviewed_by=str(model.reviewed_by) if model.reviewed_by is not None else None,
+            reviewed_at=model.reviewed_at,
         )

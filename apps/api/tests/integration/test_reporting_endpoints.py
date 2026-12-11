@@ -169,10 +169,7 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
         await conn.execute(text("DELETE FROM ingestion.documents"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
-            text(
-                "DELETE FROM identity.users WHERE entra_object_id IN "
-                "(:a, :b, :c, :d, :e)"
-            ),
+            text("DELETE FROM identity.users WHERE entra_object_id IN " "(:a, :b, :c, :d, :e)"),
             {
                 "a": oids["auditor_user"],
                 "b": oids["fraud_analyst_user"],
@@ -201,9 +198,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -322,9 +317,7 @@ def test_compliance_manager_cannot_confirm_a_finding(
     Analyst only — Compliance Manager can author a draft but not disposition it."""
     engagement_id = seeded_engagement["engagement"]
     auditor_headers = _auth_header(rsa_keypair, seeded_engagement["auditor_user"])
-    compliance_headers = _auth_header(
-        rsa_keypair, seeded_engagement["compliance_manager_user"]
-    )
+    compliance_headers = _auth_header(rsa_keypair, seeded_engagement["compliance_manager_user"])
     created = client.post(
         f"/v1/engagements/{engagement_id}/findings",
         headers=auditor_headers,

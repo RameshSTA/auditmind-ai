@@ -27,3 +27,25 @@ CAN_READ_FINDINGS = (
     EngagementRole.CAE,
 )
 CAN_DISPOSITION_FINDINGS = (EngagementRole.AUDITOR, EngagementRole.FRAUD_ANALYST)
+
+#: Governance acts — adding/removing engagement members and approving reports.
+#: Senior roles only: the Compliance Manager runs the engagement's governance
+#: and the CAE (Chief Audit Executive) oversees it. An Auditor or Fraud
+#: Analyst can confirm findings but cannot grant access or approve a report.
+CAN_MANAGE_MEMBERSHIP = (
+    EngagementRole.COMPLIANCE_MANAGER,
+    EngagementRole.CAE,
+)
+CAN_APPROVE_REPORTS = (
+    EngagementRole.COMPLIANCE_MANAGER,
+    EngagementRole.CAE,
+)
+
+#: AI settings — the per-engagement LLM verbalisation toggle and other
+#: model-behaviour switches. Auditors run the engagement's AI tools and the
+#: Compliance Manager governs them; a Fraud Analyst can confirm findings
+#: but cannot switch on model-written text.
+CAN_MANAGE_AI_SETTINGS = (
+    EngagementRole.AUDITOR,
+    EngagementRole.COMPLIANCE_MANAGER,
+)

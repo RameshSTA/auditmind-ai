@@ -13,23 +13,30 @@ from auditmind_api.identity.domain.entities import (
     User,
 )
 from auditmind_api.identity.domain.ports import (
+    AuditTrailRecorder,
     CredentialRepository,
     EngagementMembershipRepository,
     PasswordHasher,
     RlsContextBinder,
     UserRepository,
 )
-from auditmind_api.shared.errors import AuthenticationError, AuthorizationError, ValidationError
+from auditmind_api.shared.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    NotFoundError,
+    ValidationError,
+)
 
 # Self-service signup only ever grants roles a person can legitimately choose for themselves.
 # Admin is deliberately excluded — it is a privileged, tenant-wide role that must be granted by an
-# existing administrator, never claimed at signup.
+# existing administrator, never claimed at signup. Compliance Manager and CAE are excluded for
+# the same reason: they are governance roles (they can add/remove members and approve reports),
+# so they are granted by an existing administrator through the member-add path, never
+# self-claimed at signup.
 SELF_SERVICE_ROLES = frozenset(
     {
         EngagementRole.AUDITOR,
         EngagementRole.FRAUD_ANALYST,
-        EngagementRole.COMPLIANCE_MANAGER,
-        EngagementRole.CAE,
     }
 )
 
@@ -48,6 +55,7 @@ class IdentityService:
         password_hasher: PasswordHasher | None = None,
         rls_context_binder: RlsContextBinder | None = None,
         default_engagement_id: str | None = None,
+        audit_recorder: AuditTrailRecorder | None = None,
     ) -> None:
         self._users = user_repository
         self._memberships = membership_repository
@@ -57,6 +65,11 @@ class IdentityService:
         self._hasher = password_hasher
         self._rls_context_binder = rls_context_binder
         self._default_engagement_id = default_engagement_id
+        # Optional for the same backward-compatibility reason: membership
+        # changes are audited when a recorder is wired (the FastAPI
+        # dependency wires the real one); without it the change still happens
+        # but leaves no trail, which is why the dependency always wires it.
+        self._audit = audit_recorder
 
     async def register(
         self, *, email: str, password: str, display_name: str, role: EngagementRole
@@ -93,9 +106,7 @@ class IdentityService:
             display_name=display_name.strip(),
             email=normalized_email,
         )
-        await self._credentials.create(
-            user_id=user.id, password_hash=self._hasher.hash(password)
-        )
+        await self._credentials.create(user_id=user.id, password_hash=self._hasher.hash(password))
         # Binds RLS to the user we just created — the same call `get_current_db_user` makes for
         # every authenticated request — so the membership insert below satisfies the
         # `engagement_members_self_insert` policy (a caller may only ever insert a row for
@@ -198,3 +209,117 @@ class IdentityService:
         called — and the RLS policy behind ``list_roster_for_engagement`` backstops that even if
         an application-layer check were ever skipped."""
         return await self._memberships.list_roster_for_engagement(engagement_id)
+
+    async def add_engagement_member(
+        self, *, engagement_id: str, email: str, role: EngagementRole, actor_id: str
+    ) -> EngagementMembership:
+        """Adds an *existing* user to an engagement. The user must already have
+        an account (resolved by email) — there is no invite-by-email flow that
+        invents an account for a stranger; the caller adds a real person they
+        can name. The route restricts this to Compliance Manager / CAE, and
+        the ``engagement_members_admin_insert`` RLS policy enforces the same
+        rule at the database. A role change is a remove + re-add, never an
+        in-place update, so the grant history stays auditable. The Admin role
+        is the exception: only an actor who already holds Admin may grant
+        it — a Compliance Manager / CAE granting Admin would be privilege
+        escalation, so that grant is refused here as well as at the route."""
+        email = email.strip().lower()
+        if not email:
+            raise ValidationError("An email address is required to add a member.")
+        user = await self._users.get_by_email(email)
+        if user is None:
+            raise NotFoundError(f"No user with email {email!r} exists.")
+        existing = await self._memberships.get_membership(
+            user_id=user.id, engagement_id=engagement_id
+        )
+        if existing is not None:
+            raise ValidationError(
+                f"{email} is already a member of this engagement (role {existing.role.value}). "
+                "Remove them first to change their role."
+            )
+        if role is EngagementRole.ADMIN:
+            # Admin is tenant-wide and privileged: only an existing Admin may
+            # grant it. A Compliance Manager / CAE may add members in any
+            # other role, but granting Admin is not theirs to give — without
+            # this, the member-add path would be a privilege-escalation route
+            # for any governance-role holder.
+            actor_membership = await self._memberships.get_membership(
+                user_id=actor_id, engagement_id=engagement_id
+            )
+            if actor_membership is None or actor_membership.role is not EngagementRole.ADMIN:
+                raise AuthorizationError("Only an existing Admin may grant the Admin role.")
+        created = await self._memberships.add_member(
+            engagement_id=engagement_id, user_id=user.id, role=role
+        )
+        if self._audit is not None:
+            await self._audit.record(
+                engagement_id=engagement_id,
+                actor_id=actor_id,
+                action="identity.member_added",
+                subject_type="engagement_member",
+                subject_id=user.id,
+                before_state=None,
+                after_state={"email": email, "role": role.value},
+            )
+        return created
+
+    async def remove_engagement_member(
+        self, *, engagement_id: str, user_id: str, actor_id: str
+    ) -> None:
+        """Removes a member. Two guardrails: you cannot remove yourself
+        (ask another admin — a misclick must not lock the only admin out),
+        and you cannot remove the engagement's last member (an engagement
+        with no members is orphaned and unrecoverable through the API)."""
+        if user_id == actor_id:
+            raise ValidationError(
+                "You cannot remove yourself. Ask another administrator to remove you."
+            )
+        membership = await self._memberships.get_membership(
+            user_id=user_id, engagement_id=engagement_id
+        )
+        if membership is None:
+            raise NotFoundError(f"User {user_id!r} is not a member of this engagement.")
+        roster = await self._memberships.list_roster_for_engagement(engagement_id)
+        if len(roster) <= 1:
+            raise ValidationError("Cannot remove the last member of an engagement.")
+        await self._memberships.remove_member(engagement_id=engagement_id, user_id=user_id)
+        if self._audit is not None:
+            await self._audit.record(
+                engagement_id=engagement_id,
+                actor_id=actor_id,
+                action="identity.member_removed",
+                subject_type="engagement_member",
+                subject_id=user_id,
+                before_state={"role": membership.role.value},
+                after_state=None,
+            )
+
+    async def record_access_review(
+        self, *, engagement_id: str, user_ids: list[str], actor_id: str
+    ) -> list[str]:
+        """Records an access review: the reviewer confirms each listed member
+        still needs access. Every id must be a current member — reviewing a
+        non-member is a no-op that would silently certify nothing, so it fails
+        loudly instead. One append-only audit event per reviewed member; the
+        review itself changes no membership, it certifies it."""
+        if not user_ids:
+            raise ValidationError("An access review needs at least one member.")
+        reviewed: list[str] = []
+        for user_id in user_ids:
+            membership = await self._memberships.get_membership(
+                user_id=user_id, engagement_id=engagement_id
+            )
+            if membership is None:
+                raise NotFoundError(f"User {user_id!r} is not a member of this engagement.")
+            if self._audit is not None:
+                await self._audit.record(
+                    engagement_id=engagement_id,
+                    actor_id=actor_id,
+                    action="identity.access_reviewed",
+                    subject_type="engagement_member",
+                    subject_id=user_id,
+                    before_state={"role": membership.role.value},
+                    after_state={"reviewed": True},
+                )
+            reviewed.append(user_id)
+        return reviewed

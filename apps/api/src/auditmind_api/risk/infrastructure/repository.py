@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,14 +16,26 @@ from auditmind_api.risk.domain.entities import (
     AnomalyStatus,
     AnomalyType,
     DataQualityReportRecord,
+    EndpointStatus,
+    ExperimentRun,
+    ExperimentStatus,
+    ModelEndpoint,
+    ModelVersion,
     RiskScore,
+    RuleConfig,
     Transaction,
+    VerbalisationSettings,
 )
 from auditmind_api.risk.infrastructure.models import (
     AnomalyModel,
     DataQualityReportModel,
+    ExperimentRunModel,
+    ModelEndpointModel,
+    ModelVersionModel,
     RiskScoreModel,
+    RuleConfigModel,
     TransactionModel,
+    VerbalisationSettingsModel,
 )
 
 
@@ -76,9 +89,7 @@ class PostgresDataQualityReportRepository:
         result = await self._session.execute(
             select(DataQualityReportModel)
             .where(DataQualityReportModel.engagement_id == engagement_id)
-            .order_by(
-                DataQualityReportModel.created_at.desc(), DataQualityReportModel.id.desc()
-            )
+            .order_by(DataQualityReportModel.created_at.desc(), DataQualityReportModel.id.desc())
         )
         return [_to_data_quality_report_entity(m) for m in result.scalars().all()]
 
@@ -122,7 +133,83 @@ def _to_anomaly_entity(model: AnomalyModel) -> Anomaly:
         details=model.details,
         reviewed_by=str(model.reviewed_by) if model.reviewed_by else None,
         reviewed_at=model.reviewed_at,
+        disposition_reason=model.disposition_reason,
     )
+
+
+def _to_rule_config_entity(model: RuleConfigModel) -> RuleConfig:
+    return RuleConfig(
+        rule=model.rule,
+        config=dict(model.config),
+        updated_by=str(model.updated_by) if model.updated_by else None,
+        updated_at=model.updated_at,
+    )
+
+
+def _to_verbalisation_settings_entity(
+    model: VerbalisationSettingsModel,
+) -> VerbalisationSettings:
+    return VerbalisationSettings(
+        engagement_id=str(model.engagement_id),
+        llm_verbalisation_enabled=model.llm_verbalisation_enabled,
+        enabled_by=str(model.enabled_by) if model.enabled_by else None,
+        enabled_at=model.enabled_at,
+        eval_pending=model.eval_pending,
+        updated_at=model.updated_at,
+    )
+
+
+class PostgresVerbalisationSettingsRepository:
+    """``VerbalisationSettingsRepository`` backed by
+    ``risk.verbalisation_settings`` — one row per engagement, upserted on
+    change. Every upsert sets ``eval_pending`` true, flagging that the
+    standing eval must re-run under the new setting."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, engagement_id: str) -> VerbalisationSettings | None:
+        result = await self._session.execute(
+            select(VerbalisationSettingsModel).where(
+                VerbalisationSettingsModel.engagement_id == engagement_id
+            )
+        )
+        model = result.scalars().one_or_none()
+        return _to_verbalisation_settings_entity(model) if model is not None else None
+
+    async def upsert(
+        self,
+        *,
+        engagement_id: str,
+        llm_verbalisation_enabled: bool,
+        enabled_by: str,
+    ) -> VerbalisationSettings:
+        now = datetime.now(UTC)
+        stmt = (
+            insert(VerbalisationSettingsModel)
+            .values(
+                engagement_id=uuid.UUID(engagement_id),
+                llm_verbalisation_enabled=llm_verbalisation_enabled,
+                enabled_by=uuid.UUID(enabled_by),
+                enabled_at=now,
+                eval_pending=True,
+            )
+            .on_conflict_do_update(
+                index_elements=["engagement_id"],
+                set_={
+                    "llm_verbalisation_enabled": llm_verbalisation_enabled,
+                    "enabled_by": uuid.UUID(enabled_by),
+                    "enabled_at": now,
+                    "eval_pending": True,
+                    "updated_at": now,
+                },
+            )
+            .returning(VerbalisationSettingsModel)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalars().one()
+        await self._session.flush()
+        return _to_verbalisation_settings_entity(model)
 
 
 class PostgresTransactionRepository:
@@ -213,7 +300,13 @@ class PostgresAnomalyRepository:
         return [_to_anomaly_entity(m) for m in result.scalars().all()]
 
     async def update_disposition(
-        self, *, anomaly_id: str, status: AnomalyStatus, reviewed_by: str, reviewed_at: datetime
+        self,
+        *,
+        anomaly_id: str,
+        status: AnomalyStatus,
+        reviewed_by: str,
+        reviewed_at: datetime,
+        disposition_reason: str | None = None,
     ) -> None:
         result = await self._session.execute(
             select(AnomalyModel).where(AnomalyModel.id == anomaly_id)
@@ -222,6 +315,7 @@ class PostgresAnomalyRepository:
         model.status = status.value
         model.reviewed_by = uuid.UUID(reviewed_by)
         model.reviewed_at = reviewed_at
+        model.disposition_reason = disposition_reason
         await self._session.flush()
 
 
@@ -268,3 +362,288 @@ class PostgresRiskScoreRepository:
             select(RiskScoreModel).where(RiskScoreModel.engagement_id == engagement_id)
         )
         return [_to_risk_score_entity(m) for m in result.scalars().all()]
+
+    async def get(self, score_id: str) -> RiskScore | None:
+        result = await self._session.execute(
+            select(RiskScoreModel).where(RiskScoreModel.id == uuid.UUID(score_id))
+        )
+        model = result.scalars().one_or_none()
+        return _to_risk_score_entity(model) if model is not None else None
+
+
+def _to_model_version_entity(model: ModelVersionModel) -> ModelVersion:
+    return ModelVersion(
+        id=str(model.id),
+        version=model.version,
+        weights=dict(model.weights),
+        is_active=model.is_active,
+        is_archived=model.is_archived,
+        notes=model.notes,
+        created_by=str(model.created_by) if model.created_by is not None else None,
+        created_at=model.created_at,
+    )
+
+
+class PostgresModelVersionRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def list(self) -> list[ModelVersion]:
+        result = await self._session.execute(
+            select(ModelVersionModel).order_by(
+                ModelVersionModel.created_at.desc(), ModelVersionModel.id.desc()
+            )
+        )
+        return [_to_model_version_entity(m) for m in result.scalars().all()]
+
+    async def get(self, version_id: str) -> ModelVersion | None:
+        result = await self._session.execute(
+            select(ModelVersionModel).where(ModelVersionModel.id == uuid.UUID(version_id))
+        )
+        model = result.scalars().one_or_none()
+        return _to_model_version_entity(model) if model is not None else None
+
+    async def get_active(self) -> ModelVersion | None:
+        result = await self._session.execute(
+            select(ModelVersionModel).where(ModelVersionModel.is_active.is_(True))
+        )
+        model = result.scalars().one_or_none()
+        return _to_model_version_entity(model) if model is not None else None
+
+    async def create(
+        self, *, version: str, weights: dict[str, float], notes: str | None, created_by: str
+    ) -> ModelVersion:
+        model = ModelVersionModel(
+            version=version,
+            weights=weights,
+            notes=notes,
+            created_by=uuid.UUID(created_by),
+        )
+        self._session.add(model)
+        await self._session.flush()
+        return _to_model_version_entity(model)
+
+    async def set_active(self, version_id: str) -> ModelVersion:
+        # One statement per side, same transaction: deactivate every other
+        # row, then activate this one. The partial unique index is the second
+        # line of defence if two requests race.
+        await self._session.execute(
+            update(ModelVersionModel)
+            .where(ModelVersionModel.id != uuid.UUID(version_id))
+            .values(is_active=False)
+        )
+        await self._session.execute(
+            update(ModelVersionModel)
+            .where(ModelVersionModel.id == uuid.UUID(version_id))
+            .values(is_active=True, is_archived=False)
+        )
+        await self._session.flush()
+        version = await self.get(version_id)
+        assert version is not None  # the row existed: get() above found it
+        return version
+
+    async def set_archived(self, version_id: str, *, archived: bool) -> ModelVersion:
+        await self._session.execute(
+            update(ModelVersionModel)
+            .where(ModelVersionModel.id == uuid.UUID(version_id))
+            .values(is_archived=archived)
+        )
+        await self._session.flush()
+        version = await self.get(version_id)
+        assert version is not None
+        return version
+
+
+def _to_experiment_entity(model: ExperimentRunModel) -> ExperimentRun:
+    return ExperimentRun(
+        id=str(model.id),
+        engagement_id=str(model.engagement_id),
+        name=model.name,
+        model_name=model.model_name,
+        model_version_id=str(model.model_version_id) if model.model_version_id else None,
+        params=dict(model.params or {}),
+        metrics={str(k): float(v) for k, v in (model.metrics or {}).items()},
+        status=ExperimentStatus(model.status),
+        created_by=str(model.created_by) if model.created_by is not None else None,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
+    )
+
+
+def _to_endpoint_entity(model: ModelEndpointModel) -> ModelEndpoint:
+    return ModelEndpoint(
+        id=str(model.id),
+        engagement_id=str(model.engagement_id),
+        name=model.name,
+        model_version_id=str(model.model_version_id),
+        status=EndpointStatus(model.status),
+        url=model.url,
+        created_by=str(model.created_by) if model.created_by is not None else None,
+        created_at=model.created_at,
+        updated_at=model.updated_at,
+    )
+
+
+class PostgresExperimentRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self, run: ExperimentRun) -> ExperimentRun:
+        model = ExperimentRunModel(
+            id=uuid.UUID(run.id),
+            engagement_id=uuid.UUID(run.engagement_id),
+            name=run.name,
+            model_name=run.model_name,
+            model_version_id=uuid.UUID(run.model_version_id) if run.model_version_id else None,
+            params=run.params,
+            metrics=run.metrics,
+            status=run.status.value,
+            created_by=uuid.UUID(run.created_by) if run.created_by else None,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        return _to_experiment_entity(model)
+
+    async def get(self, run_id: str) -> ExperimentRun | None:
+        result = await self._session.execute(
+            select(ExperimentRunModel).where(ExperimentRunModel.id == uuid.UUID(run_id))
+        )
+        model = result.scalars().one_or_none()
+        return _to_experiment_entity(model) if model is not None else None
+
+    async def list_for_engagement(self, engagement_id: str) -> list[ExperimentRun]:
+        result = await self._session.execute(
+            select(ExperimentRunModel)
+            .where(ExperimentRunModel.engagement_id == uuid.UUID(engagement_id))
+            .order_by(ExperimentRunModel.created_at.desc(), ExperimentRunModel.id.desc())
+        )
+        return [_to_experiment_entity(m) for m in result.scalars().all()]
+
+    async def log_metrics(
+        self, run_id: str, *, params: dict[str, object], metrics: dict[str, float]
+    ) -> ExperimentRun:
+        model = await self._require(run_id)
+        model.params = {**(model.params or {}), **params}
+        model.metrics = {**(model.metrics or {}), **metrics}
+        await self._session.flush()
+        return _to_experiment_entity(model)
+
+    async def set_status(self, run_id: str, *, status: ExperimentStatus) -> ExperimentRun:
+        model = await self._require(run_id)
+        model.status = status.value
+        await self._session.flush()
+        return _to_experiment_entity(model)
+
+    async def _require(self, run_id: str) -> ExperimentRunModel:
+        result = await self._session.execute(
+            select(ExperimentRunModel).where(ExperimentRunModel.id == uuid.UUID(run_id))
+        )
+        model = result.scalars().one_or_none()
+        if model is None:
+            raise ValueError(f"Experiment run {run_id!r} not found.")
+        return model
+
+
+class PostgresModelEndpointRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def create(self, endpoint: ModelEndpoint) -> ModelEndpoint:
+        model = ModelEndpointModel(
+            id=uuid.UUID(endpoint.id),
+            engagement_id=uuid.UUID(endpoint.engagement_id),
+            name=endpoint.name,
+            model_version_id=uuid.UUID(endpoint.model_version_id),
+            status=endpoint.status.value,
+            url=endpoint.url,
+            created_by=uuid.UUID(endpoint.created_by) if endpoint.created_by else None,
+        )
+        self._session.add(model)
+        await self._session.flush()
+        return _to_endpoint_entity(model)
+
+    async def get(self, endpoint_id: str) -> ModelEndpoint | None:
+        result = await self._session.execute(
+            select(ModelEndpointModel).where(ModelEndpointModel.id == uuid.UUID(endpoint_id))
+        )
+        model = result.scalars().one_or_none()
+        return _to_endpoint_entity(model) if model is not None else None
+
+    async def get_by_name(self, *, engagement_id: str, name: str) -> ModelEndpoint | None:
+        result = await self._session.execute(
+            select(ModelEndpointModel).where(
+                ModelEndpointModel.engagement_id == uuid.UUID(engagement_id),
+                ModelEndpointModel.name == name,
+            )
+        )
+        model = result.scalars().one_or_none()
+        return _to_endpoint_entity(model) if model is not None else None
+
+    async def list_for_engagement(self, engagement_id: str) -> list[ModelEndpoint]:
+        result = await self._session.execute(
+            select(ModelEndpointModel)
+            .where(ModelEndpointModel.engagement_id == uuid.UUID(engagement_id))
+            .order_by(ModelEndpointModel.created_at.desc(), ModelEndpointModel.id.desc())
+        )
+        return [_to_endpoint_entity(m) for m in result.scalars().all()]
+
+    async def set_status(
+        self, endpoint_id: str, *, status: EndpointStatus, url: str | None
+    ) -> ModelEndpoint:
+        result = await self._session.execute(
+            select(ModelEndpointModel).where(ModelEndpointModel.id == uuid.UUID(endpoint_id))
+        )
+        model = result.scalars().one_or_none()
+        if model is None:
+            raise ValueError(f"Model endpoint {endpoint_id!r} not found.")
+        model.status = status.value
+        if url is not None:
+            model.url = url
+        await self._session.flush()
+        return _to_endpoint_entity(model)
+
+    async def delete(self, endpoint_id: str) -> None:
+        result = await self._session.execute(
+            select(ModelEndpointModel).where(ModelEndpointModel.id == uuid.UUID(endpoint_id))
+        )
+        model = result.scalars().one_or_none()
+        if model is not None:
+            await self._session.delete(model)
+            await self._session.flush()
+
+
+class PostgresRuleConfigRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get(self, rule: str) -> RuleConfig | None:
+        result = await self._session.execute(
+            select(RuleConfigModel).where(RuleConfigModel.rule == rule)
+        )
+        model = result.scalars().one_or_none()
+        return _to_rule_config_entity(model) if model is not None else None
+
+    async def list(self) -> list[RuleConfig]:
+        result = await self._session.execute(select(RuleConfigModel).order_by(RuleConfigModel.rule))
+        return [_to_rule_config_entity(m) for m in result.scalars().all()]
+
+    async def upsert(self, *, rule: str, config: dict[str, Any], updated_by: str) -> RuleConfig:
+        # One row per rule: an approval replaces the rule's overridden keys
+        # (merged over any previously approved keys for other parameters of
+        # the same rule, so approving the structuring floor never drops an
+        # approved duplicate window).
+        existing = await self.get(rule)
+        merged = {**(existing.config if existing else {}), **config}
+        stmt = (
+            insert(RuleConfigModel)
+            .values(rule=rule, config=merged, updated_by=uuid.UUID(updated_by))
+            .on_conflict_do_update(
+                index_elements=["rule"],
+                set_={"config": merged, "updated_by": uuid.UUID(updated_by)},
+            )
+            .returning(RuleConfigModel)
+        )
+        result = await self._session.execute(stmt)
+        model = result.scalars().one()
+        await self._session.flush()
+        return _to_rule_config_entity(model)

@@ -17,7 +17,14 @@ from datetime import date
 from decimal import Decimal
 from typing import Protocol
 
-from auditmind_api.kg.domain.entities import VendorEntity, VendorNetwork
+from auditmind_api.kg.domain.entities import (
+    GraphData,
+    NodeLineage,
+    VendorEntity,
+    VendorNetwork,
+    VendorTestRecord,
+    VendorTransactionEdge,
+)
 
 
 @dataclass(frozen=True)
@@ -32,6 +39,14 @@ class TransactionForResolution:
     amount: Decimal
     currency: str
     transaction_date: date
+    # Vendor master-data attributes carried on the transaction's raw payload —
+    # the source the resolution run writes onto the Neo4j Vendor node (the
+    # bank account as its last four digits only; a full account number is PII
+    # that never belongs in the graph).
+    bank_account: str | None = None
+    created_by: str | None = None
+    approved_by: str | None = None
+    created_date: date | None = None
 
 
 class TransactionSource(Protocol):
@@ -87,13 +102,108 @@ class GraphStore(Protocol):
         amount: Decimal,
         currency: str,
         transaction_date: date,
+        bank_account_last4: str | None = None,
+        created_by: str | None = None,
+        approved_by: str | None = None,
+        created_date: date | None = None,
     ) -> None:
         """Upserts a Vendor node, a Transaction node, and a PAID edge between them — safe to call
-        repeatedly with the same arguments (Cypher ``MERGE``, not ``CREATE``)."""
+        repeatedly with the same arguments (Cypher ``MERGE``, not ``CREATE``). The vendor
+        master-data attributes are written onto the Vendor node (first-seen wins for a
+        vendor merged from several transactions); ``bank_account_last4`` is the last four
+        digits only — a full account number must never be passed here."""
         ...
 
     async def list_vendors(self, *, engagement_id: str) -> list[VendorEntity]: ...
 
+    async def list_vendor_transactions(self, *, engagement_id: str) -> list[VendorTransactionEdge]:
+        """Every PAID edge in the engagement — one row per (vendor, transaction) pair,
+        the raw material the animated graph draws. One Cypher query, not one per
+        vendor: the graph endpoint must stay fast on the sample data's 169
+        transactions, and N+1 vendor lookups would not."""
+        ...
+
     async def get_vendor_network(
         self, *, engagement_id: str, vendor_id: str
     ) -> VendorNetwork | None: ...
+
+
+class GraphDataSource(Protocol):
+    """The Postgres half of the knowledge graph — everything that does not live in
+    Neo4j: documents, findings, the citation edges between them, anomaly severities,
+    and the bridge-table vendor/transaction pairs the graph falls back to when Neo4j
+    is unreachable. Reads other contexts' tables through parameterised raw SQL, the
+    same boundary the catalog's ``PostgresCatalogSource`` already uses — never
+    another context's ORM model, never another context's domain entity."""
+
+    async def load_graph_data(self, *, engagement_id: str) -> GraphData:
+        """One coordinated read of the engagement's documents, findings, citation
+        edges, per-transaction worst anomaly severity, and fallback vendor pairs.
+        The fallback pairs are always loaded alongside (one cheap join) so a Neo4j
+        outage mid-request still has something real to draw — the service decides
+        which half to use, this adapter never does."""
+        ...
+
+    async def node_lineage(
+        self, *, engagement_id: str, node_type: str, node_id: str
+    ) -> NodeLineage | None:
+        """One node's lineage chain, computed from live rows — or None when no such
+        node exists in this engagement (the service turns that into a 404, so a
+        caller guessing another engagement's id learns nothing)."""
+        ...
+
+
+class VendorAttributeSource(Protocol):
+    """The vendor master-data attributes the graph tests need — bank account,
+    creator, approver, creation date, first/last payment — read from
+    ``risk.transactions``' raw payloads through parameterised raw SQL (the
+    same boundary ``TransactionSource`` already uses). The Neo4j Vendor node
+    does not carry these attributes yet: resolution stores the vendor
+    identity and the PAID edges, not the master-data fields, so the tests
+    read them from the same transaction records the graph was built from.
+    A future step is persisting them as node properties at resolve time; until
+    then this port is the honest source, and the test results say so."""
+
+    async def list_vendor_attributes(self, *, engagement_id: str) -> list[VendorTestRecord]: ...
+
+
+class GraphTestFindingRecorder(Protocol):
+    """The one thing the graph tests need from ``reporting``: turning a citable
+    exception into a draft finding, with the graph path inside the finding's
+    description so the finding itself shows it. Its own minimal protocol, not
+    a shared import — the same boundary ``ChunkLookup`` establishes in the
+    other direction. The finding is always a ``draft``: a graph-test exception
+    is evidence for a human to confirm, never a confirmed finding by itself."""
+
+    async def create_finding(
+        self,
+        *,
+        engagement_id: str,
+        title: str,
+        description: str,
+        severity: str,
+        created_by: str,
+    ) -> str:
+        """Creates the draft finding and returns its id."""
+        ...
+
+
+class GraphTestAuditRecorder(Protocol):
+    """The one thing the graph tests need from ``audit_trail``: a way to
+    record that a test run happened, with its verdicts. Its own minimal
+    protocol, not a shared import — the same boundary ``ChunkLookup``
+    establishes in the other direction. The subject is the run itself, keyed
+    by the engagement (``subject_id`` is the engagement id, the only UUID
+    the run has)."""
+
+    async def record(
+        self,
+        *,
+        engagement_id: str,
+        actor_id: str,
+        action: str,
+        subject_type: str,
+        subject_id: str,
+        before_state: dict[str, object] | None,
+        after_state: dict[str, object] | None,
+    ) -> None: ...

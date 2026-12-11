@@ -81,6 +81,10 @@ class FakeGraphStore:
         amount: Decimal,
         currency: str,
         transaction_date: date,
+        bank_account_last4: str | None = None,
+        created_by: str | None = None,
+        approved_by: str | None = None,
+        created_date: date | None = None,
     ) -> None:
         self.merge_calls.append(
             {
@@ -92,6 +96,10 @@ class FakeGraphStore:
                 "amount": amount,
                 "currency": currency,
                 "transaction_date": transaction_date,
+                "bank_account_last4": bank_account_last4,
+                "created_by": created_by,
+                "approved_by": approved_by,
+                "created_date": created_date,
             }
         )
 
@@ -105,7 +113,15 @@ class FakeGraphStore:
 
 
 def _txn(
-    transaction_id: str, vendor_name: str, amount: str = "100.00", currency: str = "USD"
+    transaction_id: str,
+    vendor_name: str,
+    amount: str = "100.00",
+    currency: str = "USD",
+    *,
+    bank_account: str | None = None,
+    created_by: str | None = None,
+    approved_by: str | None = None,
+    created_date: date | None = None,
 ) -> TransactionForResolution:
     return TransactionForResolution(
         transaction_id=transaction_id,
@@ -113,6 +129,10 @@ def _txn(
         amount=Decimal(amount),
         currency=currency,
         transaction_date=date(2026, 1, 1),
+        bank_account=bank_account,
+        created_by=created_by,
+        approved_by=approved_by,
+        created_date=created_date,
     )
 
 
@@ -150,6 +170,35 @@ async def test_resolve_vendors_groups_identical_normalized_names_under_one_vendo
     assert len(vendor_ids) == 1  # all three variants resolved to the same graph identity
 
 
+async def test_resolve_vendors_writes_master_data_attributes_onto_the_node() -> None:
+    # The full bank account must never reach the graph: only its last four
+    # digits are passed to the merge, while creator/approver/creation date
+    # are passed through unchanged.
+    transactions = [
+        _txn(
+            "t1",
+            "Acme Corp",
+            bank_account="1234567890122017",
+            created_by="alice",
+            approved_by="bob",
+            created_date=date(2025, 11, 3),
+        )
+    ]
+    graph_store = FakeGraphStore()
+    service = KnowledgeGraphService(
+        FakeTransactionSource(transactions), FakeEntityCandidateRepository(), graph_store
+    )
+
+    await service.resolve_vendors(engagement_id="eng-1")
+
+    [call] = graph_store.merge_calls
+    assert call["bank_account_last4"] == "2017"
+    assert "1234567890122017" not in str(call.values())
+    assert call["created_by"] == "alice"
+    assert call["approved_by"] == "bob"
+    assert call["created_date"] == date(2025, 11, 3)
+
+
 async def test_resolve_vendors_keeps_different_vendors_separate() -> None:
     transactions = [_txn("t1", "Acme Corp"), _txn("t2", "Globex Inc")]
     graph_store = FakeGraphStore()
@@ -175,9 +224,7 @@ async def test_resolve_vendors_reuses_existing_vendor_id_on_a_second_run() -> No
     service = KnowledgeGraphService(second_run_source, candidate_repository, graph_store)
     newly_resolved_count = await service.resolve_vendors(engagement_id="eng-1")
 
-    second_run_vendor_ids = {
-        call["vendor_id"] for call in graph_store.merge_calls[1:]
-    }
+    second_run_vendor_ids = {call["vendor_id"] for call in graph_store.merge_calls[1:]}
     assert second_run_vendor_ids == {first_vendor_id}
     # t1 was already recorded in the first run — only t2 is genuinely new.
     assert newly_resolved_count == 1

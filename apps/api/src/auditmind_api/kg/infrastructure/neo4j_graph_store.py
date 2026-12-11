@@ -21,20 +21,66 @@ from decimal import Decimal
 from typing import Any
 
 from neo4j import AsyncDriver
+from neo4j.exceptions import ServiceUnavailable, SessionExpired, TransientError
 
-from auditmind_api.kg.domain.entities import VendorEntity, VendorNetwork, VendorTransactionSummary
+from auditmind_api.kg.domain.entities import (
+    VendorEntity,
+    VendorNetwork,
+    VendorTransactionEdge,
+    VendorTransactionSummary,
+)
+from auditmind_api.shared.resilience import CircuitBreaker, RetryPolicy, retry_async
+
+# Failures that mean "Neo4j is down or restarting", as opposed to a bad query. Only these are
+# retried and only these count toward opening the breaker.
+NEO4J_UNAVAILABLE = (ServiceUnavailable, SessionExpired, TransientError, OSError)
+
+neo4j_breaker = CircuitBreaker(
+    "neo4j",
+    failure_threshold=5,
+    recovery_timeout_seconds=30.0,
+    is_failure=lambda exc: isinstance(exc, NEO4J_UNAVAILABLE),
+)
+_RETRY = RetryPolicy(max_attempts=3, base_delay_seconds=0.3, max_delay_seconds=3.0)
+
+
+class _ResilientSession:
+    """Wraps a Neo4j session so ``run`` is retried with backoff and guarded by the breaker.
+    Everything else (``async with``, ``close``) passes straight through."""
+
+    def __init__(self, session: Any, breaker: CircuitBreaker) -> None:
+        self._session = session
+        self._breaker = breaker
+
+    async def __aenter__(self) -> _ResilientSession:
+        await self._session.__aenter__()
+        return self
+
+    async def __aexit__(self, *exc_info: object) -> Any:
+        return await self._session.__aexit__(*exc_info)
+
+    async def run(self, query: Any, parameters: Any = None, **kwargs: Any) -> Any:
+        return await retry_async(
+            lambda: self._breaker.call(lambda: self._session.run(query, parameters, **kwargs)),
+            policy=_RETRY,
+            retry_on=NEO4J_UNAVAILABLE,
+        )
 
 
 class Neo4jGraphStore:
-    def __init__(self, driver: AsyncDriver) -> None:
+    def __init__(self, driver: AsyncDriver, *, breaker: CircuitBreaker | None = None) -> None:
         self._driver = driver
+        self._breaker = breaker or neo4j_breaker
+
+    def _session(self) -> _ResilientSession:
+        return _ResilientSession(self._driver.session(), self._breaker)
 
     async def ensure_constraints(self) -> None:
         """Idempotent (``IF NOT EXISTS``) — called once at process startup (``main.py``'s
         lifespan), the closest equivalent Neo4j has to Alembic's ``upgrade head`` for the one
         thing this context needs enforced: a vendor/transaction id is only unique *within* an
         engagement, not globally, so the composite constraint includes ``engagement_id``."""
-        async with self._driver.session() as session:
+        async with self._session() as session:
             await session.run(
                 "CREATE CONSTRAINT vendor_id_per_engagement IF NOT EXISTS "
                 "FOR (v:Vendor) REQUIRE (v.id, v.engagement_id) IS UNIQUE"
@@ -55,12 +101,24 @@ class Neo4jGraphStore:
         amount: Decimal,
         currency: str,
         transaction_date: date,
+        bank_account_last4: str | None = None,
+        created_by: str | None = None,
+        approved_by: str | None = None,
+        created_date: date | None = None,
     ) -> None:
-        async with self._driver.session() as session:
+        async with self._session() as session:
             await session.run(
                 """
                 MERGE (v:Vendor {id: $vendor_id, engagement_id: $engagement_id})
-                ON CREATE SET v.name = $vendor_name, v.normalized_name = $normalized_name
+                ON CREATE SET v.name = $vendor_name, v.normalized_name = $normalized_name,
+                              v.bank_account_last4 = $bank_account_last4,
+                              v.created_by = $created_by, v.approved_by = $approved_by,
+                              v.created_date = $created_date
+                ON MATCH SET v.bank_account_last4 = coalesce($bank_account_last4,
+                                                              v.bank_account_last4),
+                             v.created_by = coalesce($created_by, v.created_by),
+                             v.approved_by = coalesce($approved_by, v.approved_by),
+                             v.created_date = coalesce($created_date, v.created_date)
                 MERGE (t:Transaction {id: $transaction_id, engagement_id: $engagement_id})
                 ON CREATE SET t.amount = $amount, t.currency = $currency, t.date = $transaction_date
                 MERGE (t)-[:PAID]->(v)
@@ -81,14 +139,25 @@ class Neo4jGraphStore:
                 amount=str(amount),
                 currency=currency,
                 transaction_date=transaction_date,
+                # First-seen wins via the coalesce above; a later transaction for the same
+                # vendor fills a missing attribute but never overwrites one already stored.
+                # Only the last four digits of a bank account ever reach the graph.
+                bank_account_last4=bank_account_last4,
+                created_by=created_by,
+                approved_by=approved_by,
+                created_date=created_date,
             )
 
     async def list_vendors(self, *, engagement_id: str) -> list[VendorEntity]:
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(
                 """
-                MATCH (v:Vendor {engagement_id: $engagement_id})<-[:PAID]-(t:Transaction)
+                MATCH (v:Vendor {engagement_id: $engagement_id})<-[:PAID]-(t:Transaction
+                      {engagement_id: $engagement_id})
                 RETURN v.id AS id, v.name AS name, v.normalized_name AS normalized_name,
+                       v.bank_account_last4 AS bank_account_last4,
+                       v.created_by AS created_by, v.approved_by AS approved_by,
+                       v.created_date AS created_date,
                        t.amount AS amount, t.currency AS currency
                 """,
                 engagement_id=engagement_id,
@@ -103,6 +172,10 @@ class Neo4jGraphStore:
                 {
                     "name": record["name"],
                     "normalized_name": record["normalized_name"],
+                    "bank_account_last4": record["bank_account_last4"],
+                    "created_by": record["created_by"],
+                    "approved_by": record["approved_by"],
+                    "created_date": record["created_date"],
                     "transaction_count": 0,
                     "total_amount_by_currency": defaultdict(Decimal),
                 },
@@ -118,19 +191,58 @@ class Neo4jGraphStore:
                 normalized_name=entry["normalized_name"],
                 transaction_count=entry["transaction_count"],
                 total_amount_by_currency=dict(entry["total_amount_by_currency"]),
+                bank_account_last4=entry["bank_account_last4"],
+                created_by=entry["created_by"],
+                approved_by=entry["approved_by"],
+                created_date=(
+                    entry["created_date"].to_native() if entry["created_date"] is not None else None
+                ),
             )
             for vendor_id, entry in by_vendor.items()
+        ]
+
+    async def list_vendor_transactions(self, *, engagement_id: str) -> list[VendorTransactionEdge]:
+        """Every PAID edge in one query — the graph endpoint's vendor/transaction
+        half. Ordered deterministically (vendor name, then transaction date) so the
+        graph's node cap cuts the same nodes every time for the same data."""
+        async with self._session() as session:
+            result = await session.run(
+                """
+                MATCH (t:Transaction {engagement_id: $engagement_id})-[:PAID]->
+                      (v:Vendor {engagement_id: $engagement_id})
+                RETURN v.id AS vendor_id, v.name AS vendor_name,
+                       t.id AS transaction_id, t.amount AS amount,
+                       t.currency AS currency, t.date AS transaction_date
+                ORDER BY v.name, t.date
+                """,
+                engagement_id=engagement_id,
+            )
+            records = [record async for record in result]
+
+        return [
+            VendorTransactionEdge(
+                vendor_id=record["vendor_id"],
+                vendor_name=record["vendor_name"],
+                transaction_id=record["transaction_id"],
+                amount=Decimal(record["amount"]),
+                currency=record["currency"],
+                transaction_date=record["transaction_date"].to_native(),
+            )
+            for record in records
         ]
 
     async def get_vendor_network(
         self, *, engagement_id: str, vendor_id: str
     ) -> VendorNetwork | None:
-        async with self._driver.session() as session:
+        async with self._session() as session:
             result = await session.run(
                 """
                 MATCH (v:Vendor {id: $vendor_id, engagement_id: $engagement_id})
-                OPTIONAL MATCH (v)<-[:PAID]-(t:Transaction)
+                OPTIONAL MATCH (v)<-[:PAID]-(t:Transaction {engagement_id: $engagement_id})
                 RETURN v.id AS id, v.name AS name, v.normalized_name AS normalized_name,
+                       v.bank_account_last4 AS bank_account_last4,
+                       v.created_by AS created_by, v.approved_by AS approved_by,
+                       v.created_date AS created_date,
                        t.id AS transaction_id, t.amount AS amount, t.currency AS currency,
                        t.date AS transaction_date
                 """,
@@ -164,5 +276,13 @@ class Neo4jGraphStore:
             normalized_name=records[0]["normalized_name"],
             transaction_count=len(transactions),
             total_amount_by_currency=dict(total_by_currency),
+            bank_account_last4=records[0]["bank_account_last4"],
+            created_by=records[0]["created_by"],
+            approved_by=records[0]["approved_by"],
+            created_date=(
+                records[0]["created_date"].to_native()
+                if records[0]["created_date"] is not None
+                else None
+            ),
         )
         return VendorNetwork(vendor=vendor, transactions=transactions)

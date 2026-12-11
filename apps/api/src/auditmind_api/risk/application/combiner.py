@@ -18,6 +18,7 @@ table) and a decision about who's allowed to change them; out of scope for now.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
@@ -62,6 +63,7 @@ def combine_signals(
     isolation_forest_score: float | None,
     hdbscan_is_noise: bool | None,
     vendor_transaction_count: int | None,
+    weights: Mapping[str, float] | None = None,
 ) -> CombinedScore:
     """Each signal is optional — a transaction with no vendor name has no graph-centrality signal,
     an engagement below the ML minimum sample size has no Isolation Forest/HDBSCAN signal, and a
@@ -70,7 +72,15 @@ def combine_signals(
     this measure," which is a different (and false) statement from "this measure wasn't computed."
     The present signals' weights are renormalized so they still sum to the full score range,
     rather than the final score shrinking just because fewer signals happened to be available.
+
+    ``weights`` overrides the module defaults — that is how a registered model version
+    (``risk.model_versions``) reweights the ensemble without forking the combiner. The
+    caller is responsible for validating the override (all four signal keys, each
+    0–1, sum > 0); an unknown key here raises ``KeyError`` rather than silently
+    dropping a signal, so a bad version fails loudly at score time instead of
+    quietly producing a different score.
     """
+    effective_weights = dict(_WEIGHTS) if weights is None else dict(weights)
     components: dict[str, float] = {}
     if rule_engine_max_severity is not None:
         components["rule_engine"] = _SEVERITY_SCORES[rule_engine_max_severity]
@@ -84,12 +94,12 @@ def combine_signals(
     if not components:
         return CombinedScore(score=Decimal("0.00"), contributing_factors={})
 
-    total_weight = sum(_WEIGHTS[name] for name in components)
-    weighted_sum = sum(_WEIGHTS[name] * value for name, value in components.items())
+    total_weight = sum(effective_weights[name] for name in components)
+    weighted_sum = sum(effective_weights[name] * value for name, value in components.items())
     final_score = weighted_sum / total_weight
 
     contributing_factors: dict[str, Any] = {
-        name: {"value": round(value, 2), "weight": _WEIGHTS[name]}
+        name: {"value": round(value, 2), "weight": effective_weights[name]}
         for name, value in components.items()
     }
     contributing_factors["final_score"] = round(final_score, 2)

@@ -3,6 +3,7 @@ database involved."""
 
 from __future__ import annotations
 
+import io
 import uuid
 from datetime import datetime
 
@@ -13,6 +14,7 @@ from auditmind_api.reporting.application.exceptions import (
     ChunkNotFoundError,
     InvalidFindingTransitionError,
     MissingDispositionReasonError,
+    UnsignedFindingsBlockReportError,
 )
 from auditmind_api.reporting.application.services import ReportingService
 from auditmind_api.reporting.domain.entities import (
@@ -115,6 +117,26 @@ class FakeReportRepository:
             exported_uri=exported_uri,
         )
 
+    async def set_review(self, *, report_id: str, status: str, reviewed_by: str) -> Report | None:
+        existing = self.reports.get(report_id)
+        if existing is None:
+            return None
+        updated = Report(
+            id=existing.id,
+            engagement_id=existing.engagement_id,
+            version=existing.version,
+            generated_by=existing.generated_by,
+            generated_at=existing.generated_at,
+            finding_ids=existing.finding_ids,
+            body_markdown=existing.body_markdown,
+            exported_uri=existing.exported_uri,
+            status=status,
+            reviewed_by=reviewed_by,
+            reviewed_at=datetime.now(),
+        )
+        self.reports[report_id] = updated
+        return updated
+
 
 class FakeReportFileStorage:
     def __init__(self) -> None:
@@ -165,6 +187,64 @@ class FakeAuditTrailRecorder:
         )
 
 
+class FakeEvalSummaryLookup:
+    """A canned ``EvalSummaryLookup`` — returns the configured summary (or
+    ``None`` for "no standing run yet")."""
+
+    def __init__(self, summary: dict[str, object] | None) -> None:
+        self.summary = summary
+
+    async def get_latest_eval_summary(self, engagement_id: str) -> dict[str, object] | None:
+        return self.summary
+
+
+_STANDING_SUMMARY: dict[str, object] = {
+    "run_id": "eval-1",
+    "created_at": "2026-12-03T10:00:00+00:00",
+    "case_count": 6,
+    "pass_count": 6,
+    "aggregate": {
+        "eval_kind": "standing",
+        "answer_available": True,
+        "by_query_type": {
+            "exact_number": {
+                "retrieval_recall": 1.0,
+                "mean_citation_accuracy": 1.0,
+            },
+            "conceptual": {
+                "retrieval_recall": 1.0,
+                "mean_citation_accuracy": 1.0,
+            },
+        },
+        "rule_metrics": {
+            "labels_available": True,
+            "rules": [
+                {
+                    "rule": "duplicate_payment",
+                    "precision": 1.0,
+                    "recall": 0.5,
+                    "definitional": False,
+                },
+                {
+                    "rule": "threshold_structuring",
+                    "precision": 6 / 11,
+                    "recall": 1.0,
+                    "definitional": False,
+                },
+                {
+                    "rule": "round_dollar",
+                    "precision": 1.0,
+                    "recall": 1.0,
+                    "definitional": True,
+                },
+            ],
+            "benford_fired": True,
+            "benford_mad": 0.04259423383041825,
+        },
+    },
+}
+
+
 @pytest.fixture
 def finding_repo() -> FakeFindingRepository:
     return FakeFindingRepository()
@@ -187,6 +267,7 @@ def make_service(
     chunk_lookup: FakeChunkLookup | None = None,
     audit_recorder: FakeAuditTrailRecorder | None = None,
     report_file_storage: FakeReportFileStorage | None = None,
+    eval_summary_lookup: FakeEvalSummaryLookup | None = None,
 ) -> ReportingService:
     return ReportingService(
         finding_repository=finding_repo,
@@ -195,6 +276,7 @@ def make_service(
         chunk_lookup=chunk_lookup or FakeChunkLookup(),
         audit_recorder=audit_recorder or FakeAuditTrailRecorder(),
         report_file_storage=report_file_storage or FakeReportFileStorage(),
+        eval_summary_lookup=eval_summary_lookup,
     )
 
 
@@ -405,6 +487,29 @@ async def test_confirm_finding_raises_when_finding_already_dispositioned(
         await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-2")
 
 
+async def test_confirm_finding_rejects_its_own_author_four_eyes(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    service = make_service(finding_repo, evidence_repo, report_repo)
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="t",
+        description="d",
+        severity=FindingSeverity.LOW,
+        created_by="user-1",
+    )
+    with pytest.raises(ValidationError):
+        await service.confirm_finding(finding_id=finding.id, reviewed_by="user-1")
+    with pytest.raises(ValidationError):
+        await service.reject_finding(
+            finding_id=finding.id, reviewed_by="user-1", disposition_reason="no"
+        )
+    confirmed = await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-1")
+    assert confirmed.status == FindingStatus.CONFIRMED
+
+
 async def test_reject_finding_requires_a_non_empty_reason(
     finding_repo: FakeFindingRepository,
     evidence_repo: FakeFindingEvidenceRepository,
@@ -455,7 +560,48 @@ async def test_reject_finding_records_the_reason(
     assert rejected.disposition_reason == "Not supported by the underlying contract terms."
 
 
-async def test_generate_report_only_includes_confirmed_findings(
+async def test_generate_report_blocked_while_a_draft_finding_exists(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    service = make_service(finding_repo, evidence_repo, report_repo)
+    draft = await service.create_finding(
+        engagement_id="eng-1",
+        title="draft",
+        description="d",
+        severity=FindingSeverity.LOW,
+        created_by="user-1",
+    )
+    to_confirm = await service.create_finding(
+        engagement_id="eng-1",
+        title="confirmed",
+        description="d",
+        severity=FindingSeverity.LOW,
+        created_by="user-1",
+    )
+    await service.confirm_finding(finding_id=to_confirm.id, reviewed_by="reviewer-1")
+
+    # The draft blocks generation even though a confirmed finding exists —
+    # a report must never silently drop the item the auditor still owes a
+    # decision on.
+    with pytest.raises(UnsignedFindingsBlockReportError) as exc_info:
+        await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+    error = exc_info.value
+    assert error.status_code == 409
+    assert error.unsigned_findings == [
+        {
+            "id": draft.id,
+            "title": "draft",
+            "severity": "low",
+            "status": "draft",
+        }
+    ]
+    assert "draft" in error.detail
+    assert len(report_repo.reports) == 0
+
+
+async def test_generate_report_proceeds_once_draft_is_rejected(
     finding_repo: FakeFindingRepository,
     evidence_repo: FakeFindingEvidenceRepository,
     report_repo: FakeReportRepository,
@@ -485,6 +631,13 @@ async def test_generate_report_only_includes_confirmed_findings(
     confirmed = await service.confirm_finding(finding_id=to_confirm.id, reviewed_by="reviewer-1")
     await service.reject_finding(
         finding_id=to_reject.id, reviewed_by="reviewer-1", disposition_reason="not supported"
+    )
+    # A rejected finding was dispositioned, so it does not block — but the
+    # still-draft one does, until it too is dispositioned.
+    with pytest.raises(UnsignedFindingsBlockReportError):
+        await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+    await service.reject_finding(
+        finding_id=draft.id, reviewed_by="reviewer-1", disposition_reason="duplicate of confirmed"
     )
 
     report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
@@ -558,6 +711,136 @@ async def test_get_or_export_report_pdf_generates_once_and_caches_the_uri(
     second_call_bytes = await service.get_or_export_report_pdf(report.id)
     assert second_call_bytes == pdf_bytes
     assert len(file_storage.files) == 1
+
+
+async def test_generate_report_renders_limitations_and_disposition_history(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    service = make_service(finding_repo, evidence_repo, report_repo)
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="Duplicate vendor payment",
+        description="Acme Supplies was paid twice for invoice #4471.",
+        severity=FindingSeverity.HIGH,
+        created_by="user-1",
+    )
+    await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-1")
+
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    assert "Confirmed by reviewer-1 on" in report.body_markdown
+    assert "## Limitations" in report.body_markdown
+    assert "unreliable under ~1,000 records" in report.body_markdown
+    assert "sample, not the full population" in report.body_markdown
+    assert "correlational signals" in report.body_markdown
+    assert "not a clearance" in report.body_markdown
+
+
+async def test_generate_report_records_report_generated_audit_event(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    audit_recorder = FakeAuditTrailRecorder()
+    service = make_service(finding_repo, evidence_repo, report_repo, audit_recorder=audit_recorder)
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="Duplicate vendor payment",
+        description="d",
+        severity=FindingSeverity.HIGH,
+        created_by="user-1",
+    )
+    await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-1")
+
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    generated = [
+        event for event in audit_recorder.events if event["action"] == "reporting.report_generated"
+    ]
+    assert len(generated) == 1
+    assert generated[0]["subject_id"] == report.id
+    assert generated[0]["after_state"] == {
+        "version": 1,
+        "finding_count": 1,
+        "finding_ids": [finding.id],
+    }
+
+
+async def test_generate_report_limitations_cite_sample_size_from_eval_summary(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    summary = {
+        "run_id": "eval-1",
+        "created_at": "2026-12-03T10:00:00+00:00",
+        "case_count": 6,
+        "pass_count": 6,
+        "aggregate": {
+            "rule_metrics": {
+                "transaction_count": 170,
+                "benford_sample_size": 170,
+                "rules": [],
+                "benford_fired": True,
+                "benford_mad": 0.0432,
+            }
+        },
+    }
+    service = make_service(
+        finding_repo,
+        evidence_repo,
+        report_repo,
+        eval_summary_lookup=FakeEvalSummaryLookup(summary),
+    )
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="Duplicate vendor payment",
+        description="d",
+        severity=FindingSeverity.HIGH,
+        created_by="user-1",
+    )
+    await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-1")
+
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    assert "170 labelled transactions" in report.body_markdown
+    assert "(n=170)" in report.body_markdown
+
+
+async def test_report_pdf_carries_eval_limitations_and_disposition(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    from pypdf import PdfReader
+
+    service = make_service(
+        finding_repo,
+        evidence_repo,
+        report_repo,
+        eval_summary_lookup=FakeEvalSummaryLookup(_STANDING_SUMMARY),
+    )
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="Duplicate vendor payment",
+        description="Acme Supplies was paid twice for invoice #4471.",
+        severity=FindingSeverity.HIGH,
+        created_by="user-1",
+    )
+    await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-1")
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    pdf_bytes = await service.get_or_export_report_pdf(report.id)
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    text = "\n".join((page.extract_text() or "") for page in reader.pages)
+    assert "AI evaluation" in text
+    assert "duplicate payment: precision 1.00, recall 0.50" in text
+    assert "Limitations" in text
+    assert "unreliable under ~1,000 records" in text
+    assert "Confirmed by reviewer-1 on" in text
 
 
 async def test_generate_report_labels_findings_with_no_evidence_rather_than_fabricating_any(
@@ -644,3 +927,104 @@ async def test_list_findings_scoped_to_the_requested_engagement_only(
 
     assert len(result) == 1
     assert result[0].engagement_id == "eng-1"
+
+
+async def test_generate_report_includes_latest_eval_numbers(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    service = make_service(
+        finding_repo,
+        evidence_repo,
+        report_repo,
+        eval_summary_lookup=FakeEvalSummaryLookup(_STANDING_SUMMARY),
+    )
+    finding = await service.create_finding(
+        engagement_id="eng-1",
+        title="Duplicate vendor payment",
+        description="d",
+        severity=FindingSeverity.HIGH,
+        created_by="user-1",
+    )
+    await service.confirm_finding(finding_id=finding.id, reviewed_by="reviewer-1")
+
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    assert "## AI evaluation" in report.body_markdown
+    assert "2026-12-03T10:00:00+00:00" in report.body_markdown
+    assert "duplicate payment: precision 1.00, recall 0.50" in report.body_markdown
+    assert "threshold structuring: precision 0.55, recall 1.00" in report.body_markdown
+    assert "round dollar: precision 1.00, recall 1.00 (definitional" in report.body_markdown
+    assert "Benford deviation: fired (MAD 0.04259423383041825)" in report.body_markdown
+    assert "Q&A retrieval recall (exact_number): 1.00" in report.body_markdown
+    assert "Q&A retrieval recall (conceptual): 1.00" in report.body_markdown
+    assert "6 of 6 Q&A cases passed" in report.body_markdown
+
+
+async def test_generate_report_without_eval_run_says_so_honestly(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    service = make_service(
+        finding_repo,
+        evidence_repo,
+        report_repo,
+        eval_summary_lookup=FakeEvalSummaryLookup(None),
+    )
+
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    assert "## AI evaluation" in report.body_markdown
+    assert "No standing AI evaluation has been run" in report.body_markdown
+    # A report with no confirmed findings still carries the eval section.
+    assert "No findings had been confirmed" in report.body_markdown
+
+
+async def test_generate_report_without_eval_lookup_says_unavailable(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    service = make_service(finding_repo, evidence_repo, report_repo)
+
+    report = await service.generate_report(engagement_id="eng-1", generated_by="reviewer-1")
+
+    assert "## AI evaluation" in report.body_markdown
+    assert "not available in this deployment" in report.body_markdown
+
+
+async def test_create_finding_records_the_drafting_model_and_cost(
+    finding_repo: FakeFindingRepository,
+    evidence_repo: FakeFindingEvidenceRepository,
+    report_repo: FakeReportRepository,
+) -> None:
+    """Wave 1 cost attribution: an agent-drafted finding carries the serving model alias,
+    that single call's priced cost, and the fallback flag — while a manual finding carries
+    none of them."""
+    service = make_service(finding_repo, evidence_repo, report_repo)
+    finding = await service.create_finding(
+        engagement_id="e1",
+        title="Duplicate Meridian invoices",
+        description="INV-10456 and INV-10461 are the same $2,321.70 charge.",
+        severity=FindingSeverity.HIGH,
+        created_by="u1",
+        ai_model_alias="audit-cheap",
+        ai_cost_usd=0.00012,
+        ai_fallback_used=True,
+    )
+    assert finding.ai_model_alias == "audit-cheap"
+    assert finding.ai_cost_usd == 0.00012
+    assert finding.ai_fallback_used is True
+
+    manual = await service.create_finding(
+        engagement_id="e1",
+        title="Manual observation",
+        description="Noted during fieldwork.",
+        severity=FindingSeverity.LOW,
+        created_by="u1",
+    )
+    assert manual.ai_model_alias is None
+    assert manual.ai_cost_usd is None
+    assert manual.ai_fallback_used is False

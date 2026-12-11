@@ -67,9 +67,7 @@ def compute_isolation_forest_scores(features: list[TransactionFeatures]) -> dict
     minimum, maximum = float(raw_scores.min()), float(raw_scores.max())
     spread = maximum - minimum
     return {
-        f.transaction_id: (
-            100.0 * (float(raw_scores[i]) - minimum) / spread if spread > 0 else 0.0
-        )
+        f.transaction_id: (100.0 * (float(raw_scores[i]) - minimum) / spread if spread > 0 else 0.0)
         for i, f in enumerate(features)
     }
 

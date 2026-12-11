@@ -41,3 +41,7 @@ class LocalFilesystemBlobStorage:
         path = self._root / storage_uri
         result: bytes = await anyio.to_thread.run_sync(path.read_bytes)
         return result
+
+    async def delete(self, storage_uri: str) -> None:
+        path = self._root / storage_uri
+        await anyio.to_thread.run_sync(functools.partial(path.unlink, missing_ok=True))

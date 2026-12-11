@@ -133,9 +133,7 @@ def client(monkeypatch: pytest.MonkeyPatch, rsa_keypair: KeyMaterial) -> Iterato
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -286,8 +284,10 @@ async def signup_engagement(admin_engine: AsyncEngine) -> AsyncIterator[str]:
             {"id": engagement_id},
         )
         await conn.execute(
-            text("DELETE FROM identity.credentials WHERE user_id IN "
-                 "(SELECT id FROM identity.users WHERE email LIKE 'signup-test-%')"),
+            text(
+                "DELETE FROM identity.credentials WHERE user_id IN "
+                "(SELECT id FROM identity.users WHERE email LIKE 'signup-test-%')"
+            ),
         )
         await conn.execute(
             text("DELETE FROM identity.users WHERE email LIKE 'signup-test-%'"),
@@ -438,9 +438,7 @@ def test_a_freshly_registered_user_can_use_their_token_end_to_end(
     subject = register_response.json()["subject"]
     token = make_token(rsa_keypair, subject=subject, roles=["CAE"])
 
-    response = signup_client.get(
-        "/v1/me/engagements", headers={"Authorization": f"Bearer {token}"}
-    )
+    response = signup_client.get("/v1/me/engagements", headers={"Authorization": f"Bearer {token}"})
 
     assert response.status_code == 200
     body = response.json()
