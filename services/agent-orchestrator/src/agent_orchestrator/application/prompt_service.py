@@ -27,7 +27,7 @@ from agent_orchestrator.domain.entities import PromptVersion
 from agent_orchestrator.domain.ports import PromptVersionRepository
 from agent_orchestrator.shared.errors import NotFoundError, ValidationError
 
-_DEFAULT_MODEL_ALIAS = "primary-model"
+_DEFAULT_MODEL_ALIAS = "audit-primary"
 
 
 class PromptService:
@@ -129,9 +129,7 @@ class PromptService:
             return version
         current_active = await repository.get_active(version.role)
         if current_active is not None and current_active.id != version.id:
-            await repository.set_status(
-                current_active.id, status=PromptVersionStatus.ARCHIVED
-            )
+            await repository.set_status(current_active.id, status=PromptVersionStatus.ARCHIVED)
         promoted = await repository.set_status(
             version.id,
             status=PromptVersionStatus.ACTIVE,

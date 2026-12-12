@@ -1,4 +1,5 @@
 /** Small presentational primitives shared across pages. Framework-free, no client state. */
+import React from "react";
 import type { FindingSeverity } from "@/lib/types";
 import type { BffError } from "@/lib/client-api";
 
@@ -43,11 +44,29 @@ export function ErrorNotice({ error }: { error: unknown }) {
   const bff = error as Partial<BffError> & { message?: string };
   const problem = bff?.problem ?? null;
   const isForbidden = bff?.status === 403;
+  const isServerFault = typeof bff?.status === "number" && bff.status >= 500;
+  // A missing model key is a deployment setting, not a transient fault: retrying cannot fix it,
+  // so say what is actually wrong and who can fix it.
+  const modelNotConnected = String(problem?.type ?? "").endsWith("llm-provider-not-configured");
 
   return (
     <div className={`notice ${isForbidden ? "warn" : "error"}`} role="alert">
-      <strong>{isForbidden ? "Restricted" : (problem?.title ?? "Something went wrong")}</strong>
-      <div>{problem?.detail ?? bff?.message ?? "Unexpected error."}</div>
+      <strong>
+        {isForbidden
+          ? "Restricted"
+          : modelNotConnected
+            ? "AI model not connected"
+            : isServerFault
+            ? "That didn’t work on our side"
+            : (problem?.title ?? "Something went wrong")}
+      </strong>
+      <div>
+        {modelNotConnected
+          ? "Ray and the investigation agents need an AI model key, which this deployment doesn’t have yet. Ask your workspace administrator to connect one — everything else in Evidline works without it."
+          : isServerFault
+          ? "Nothing you did caused this. Try again in a moment — if it keeps happening, send us the reference below."
+          : (problem?.detail ?? bff?.message ?? "Unexpected error.")}
+      </div>
       {problem?.trace_id ? (
         <div className="mono mt-2 opacity-80">trace: {problem.trace_id}</div>
       ) : null}

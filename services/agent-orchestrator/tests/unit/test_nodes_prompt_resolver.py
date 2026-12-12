@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from agent_orchestrator.application.nodes import AgentNodes, default_role_prompts
 from agent_orchestrator.domain.agents import AgentRole, PromptVersionStatus
-from agent_orchestrator.domain.entities import PromptVersion
+from agent_orchestrator.domain.entities import PromptVersion, RetrievedChunk
 from tests.conftest import FakeApiClient, FakeLlmClient
 
 
@@ -52,9 +52,7 @@ async def test_nodes_without_a_resolver_use_the_exact_hardcoded_prompts() -> Non
 async def test_nodes_with_a_resolver_use_the_stored_active_prompt() -> None:
     llm = FakeLlmClient(default_text='["retrieval"]')
     resolver = _FakeResolver({AgentRole.PLANNER: "You are the custom Planner. Be thorough."})
-    nodes = AgentNodes(
-        llm, FakeApiClient(), default_model="fast-model", prompt_resolver=resolver
-    )
+    nodes = AgentNodes(llm, FakeApiClient(), default_model="fast-model", prompt_resolver=resolver)
 
     await nodes.planner({"task": "Investigate vendor X"})
 
@@ -66,7 +64,12 @@ async def test_nodes_fall_back_per_role_when_the_resolver_has_no_version() -> No
     llm = FakeLlmClient(default_text="a cited draft")
     resolver = _FakeResolver({AgentRole.RETRIEVAL: "Custom retrieval prompt."})
     nodes = AgentNodes(
-        llm, FakeApiClient(), default_model="fast-model", prompt_resolver=resolver
+        llm,
+        FakeApiClient(
+            chunks=[RetrievedChunk(chunk_id="c1", document_id="d1", text="a cited draft", rank=0.5)]
+        ),
+        default_model="fast-model",
+        prompt_resolver=resolver,
     )
 
     await nodes.planner({"task": "Investigate vendor X"})
@@ -84,13 +87,13 @@ async def test_nodes_fall_back_per_role_when_the_resolver_has_no_version() -> No
 async def test_evaluation_node_uses_the_resolved_judge_prompt() -> None:
     llm = FakeLlmClient(default_text="0.9")
     resolver = _FakeResolver({AgentRole.EVALUATION: "Judge strictly. Score 0 to 1."})
-    nodes = AgentNodes(
-        llm, FakeApiClient(), default_model="fast-model", prompt_resolver=resolver
-    )
+    nodes = AgentNodes(llm, FakeApiClient(), default_model="fast-model", prompt_resolver=resolver)
 
     result = await nodes.evaluation(
         {"task": "Did revenue rise?", "engineered_context": "Revenue rose. [chunk:c1]"},
     )
 
-    assert result == {"evaluation_score": 0.9}
+    assert result["evaluation_score"] == 0.9
+    # The judge prompt version the node ran on is recorded on the run state.
+    assert result["prompt_versions"] == {"evaluation": "stored-evaluation"}
     assert _system_content(llm) == "Judge strictly. Score 0 to 1."

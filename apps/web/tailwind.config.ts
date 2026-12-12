@@ -32,6 +32,7 @@ const config: Config = {
     "status-running",
     "status-awaiting_human_review",
     "status-completed",
+    "status-succeeded",
     "status-cannot_conclude",
     "status-halted",
     "status-failed",
@@ -75,10 +76,24 @@ const config: Config = {
           low: "rgb(var(--risk-low) / <alpha-value>)",
           "low-bg": "rgb(var(--risk-low-bg) / <alpha-value>)",
         },
-        // Google AI blue — #1a73e8 (rgb 26 115 232), the single accent colour.
-        // Topbar/brand is deliberately this blue in light mode; it stays the
-        // same blue in dark mode (brand identity, not a surface).
+        // AuditMind blue — Databricks primary blue #2272B4 (rgb 34 114 180), the single accent
+        // colour. Topbar/brand is deliberately this blue in light mode; in dark mode the token
+        // flips to a lighter blue (see globals.css) so links and active nav stay readable.
         brand: "rgb(var(--brand) / <alpha-value>)",
+        // Databricks workspace chrome — sidebar, selection, "New" button, avatar.
+        // Values live in globals.css per theme, same triplet discipline as above.
+        db: {
+          sidebar: "rgb(var(--db-sidebar) / <alpha-value>)",
+          selected: "rgb(var(--db-selected) / <alpha-value>)",
+          new: "rgb(var(--db-new) / <alpha-value>)",
+          run: "rgb(var(--db-run) / <alpha-value>)",
+          avatar: "rgb(var(--db-avatar) / <alpha-value>)",
+          red: "rgb(var(--db-red) / <alpha-value>)",
+        },
+        // Table row hover / selected backgrounds — themed so a highlighted row is
+        // always readable in both themes (never a white highlight with light text).
+        "row-hover": "rgb(var(--row-hover) / <alpha-value>)",
+        "row-selected": "rgb(var(--row-selected) / <alpha-value>)",
         google: {
           DEFAULT: "#1a73e8",
           dark: "#174ea6",
@@ -87,11 +102,11 @@ const config: Config = {
         },
       },
       fontFamily: {
-        // Google AI format: Google Sans first (self-hosted via next/font/google
-        // in layout.tsx as --font-google-sans), Roboto/Arial fallbacks.
+        // Databricks-style: DM Sans first (loaded via next/font/google in
+        // layout.tsx as --font-dm-sans), system fallbacks after it.
         sans: [
-          "var(--font-google-sans)",
-          "Google Sans",
+          "var(--font-dm-sans)",
+          "DM Sans",
           "Roboto",
           "-apple-system",
           "BlinkMacSystemFont",
@@ -105,6 +120,21 @@ const config: Config = {
       borderRadius: {
         DEFAULT: "6px",
         google: "24px",
+      },
+      // Workspace shell (Phase 1, restyled Databricks-exact): the only size
+      // tokens the shell uses — the sidebar widths, the tab height, and the
+      // Ray pane bounds. Component code reads these as utilities (`w-sidebar`,
+      // `h-9` etc.) or via the CSS custom properties in globals.css, never as
+      // inline pixel values.
+      width: {
+        sidebar: "185px",
+        "sidebar-collapsed": "60px",
+      },
+      minWidth: {
+        "ray-pane": "280px",
+      },
+      maxWidth: {
+        "ray-pane": "560px",
       },
     },
   },

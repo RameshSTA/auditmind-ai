@@ -14,6 +14,7 @@ import { bffDelete, bffGet, bffPost } from "@/lib/client-api";
 import type { Investigation, InvestigationItem, InvestigationSubjectType } from "@/lib/types";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/Toast";
+import { KnowledgeGraphCanvas } from "@/components/KnowledgeGraphCanvas";
 import { ErrorNotice, SkeletonTable, StatusText } from "@/components/ui";
 
 const SUBJECT_TYPES: readonly InvestigationSubjectType[] = ["finding", "anomaly", "transaction"];
@@ -116,7 +117,7 @@ export function InvestigationsPanel({ engagementId }: { engagementId: string }) 
                     <StatusText status={investigation.status} />
                   </td>
                   <td className="muted">
-                    {investigation.created_at ? new Date(investigation.created_at).toLocaleString() : "—"}
+                    {investigation.created_at ? new Date(investigation.created_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : "—"}
                   </td>
                   <td>
                     <button className="btn" onClick={() => setSelectedId(investigation.id)}>
@@ -264,7 +265,7 @@ function InvestigationDetail({
           </p>
           {investigation.status === "closed" ? (
             <p className="muted">
-              Closed {investigation.closed_at ? new Date(investigation.closed_at).toLocaleString() : ""}
+              Closed {investigation.closed_at ? new Date(investigation.closed_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" }) : ""}
               {investigation.conclusion ? ` — ${investigation.conclusion}` : ""}
             </p>
           ) : null}
@@ -389,6 +390,22 @@ function InvestigationDetail({
           ) : null}
         </div>
       ) : null}
+
+      <h3 className="mt-6">Network</h3>
+      <p className="muted mt-1">
+        The engagement&apos;s knowledge graph with this investigation&apos;s working-set items
+        ringed — click a node for its details and lineage.
+      </p>
+      <div className="mt-2">
+        <KnowledgeGraphCanvas
+          engagementId={engagementId}
+          focusNodeIds={(items ?? [])
+            .filter(
+              (item) => item.subject_type === "finding" || item.subject_type === "transaction",
+            )
+            .map((item) => item.subject_id)}
+        />
+      </div>
     </section>
   );
 }

@@ -21,3 +21,11 @@ class PostgresChunkLookup:
         )
         row = result.first()
         return str(row[0]) if row else None
+
+    async def get_chunk_document(self, chunk_id: str) -> tuple[str, str] | None:
+        result = await self._session.execute(
+            text("SELECT engagement_id, document_id FROM ingestion.chunks " "WHERE id = :chunk_id"),
+            {"chunk_id": chunk_id},
+        )
+        row = result.first()
+        return (str(row[0]), str(row[1])) if row else None

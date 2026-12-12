@@ -23,7 +23,8 @@ class Neo4jVendorCentralitySource:
         async with self._driver.session() as session:
             result = await session.run(
                 """
-                MATCH (v:Vendor {engagement_id: $engagement_id})<-[:PAID]-(t:Transaction)
+                MATCH (v:Vendor {engagement_id: $engagement_id})<-[:PAID]-(t:Transaction
+                      {engagement_id: $engagement_id})
                 RETURN v.normalized_name AS normalized_name, count(t) AS transaction_count
                 """,
                 engagement_id=engagement_id,

@@ -1,0 +1,91 @@
+# Continuous delivery — build, push, deploy to Azure (Phase 6).
+#
+# Runs on every push to main that touches an app, the IaC, or this file.
+# Dormant until the repo secrets exist (see infra/azure/README.md): without
+# AZURE_CREDENTIALS the login step fails with a clear error rather than
+# silently skipping the deploy.
+#
+# What it does, in order:
+#   1. Builds all three app images and pushes them to ACR, tagged with the
+#      commit SHA (immutable — a deploy always names exactly what it runs).
+#   2. Runs `az deployment group create` with infra/azure/main.bicep, which
+#      provisions/updates the infrastructure and rolls the new images into
+#      the Container Apps.
+#   3. Grants AcrPull to the api/agent system-assigned identities (needed
+#      because the apps pull from ACR with their managed identity; a no-op
+#      once granted).
+#
+# What it does NOT do: run database migrations. Run
+# `docker run <image> alembic upgrade head` once per deploy (see README) —
+# automatic migrations in CD are a follow-up, not a silent default.
+
+name: CD (Azure)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/api/**"
+      - "services/agent-orchestrator/**"
+      - "apps/web/**"
+      - "infra/azure/**"
+      - ".github/workflows/cd.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Must match main.bicep's `acrName` var for the dev environment
+  # (replace('auditmind-devacr', '-', '') — ACR names are alphanumeric
+  # only, so no dashes). If the environment changes, this changes too.
+  ACR_NAME: auditminddevacr
+  RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP }}
+
+jobs:
+  build-push-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Log in to ACR
+        run: az acr login --name "$ACR_NAME"
+
+      - name: Build and push api image
+        run: |
+          docker build -t "$ACR_NAME.azurecr.io/auditmind-api:${{ github.sha }}" apps/api
+          docker push "$ACR_NAME.azurecr.io/auditmind-api:${{ github.sha }}"
+
+      - name: Build and push agent image
+        run: |
+          docker build -t "$ACR_NAME.azurecr.io/auditmind-agent-orchestrator:${{ github.sha }}" services/agent-orchestrator
+          docker push "$ACR_NAME.azurecr.io/auditmind-agent-orchestrator:${{ github.sha }}"
+
+      - name: Build and push web image
+        run: |
+          docker build -t "$ACR_NAME.azurecr.io/auditmind-web:${{ github.sha }}" apps/web
+          docker push "$ACR_NAME.azurecr.io/auditmind-web:${{ github.sha }}"
+
+      - name: Deploy infrastructure + apps
+        run: |
+          az deployment group create \
+            --resource-group "$RESOURCE_GROUP" \
+            --template-file infra/azure/main.bicep \
+            --parameters infra/azure/main.bicepparam \
+            --parameters imageTag="${{ github.sha }}" \
+            --parameters postgresAdminPassword="${{ secrets.POSTGRES_ADMIN_PASSWORD }}"
+
+      - name: Grant AcrPull to the app identities
+        run: |
+          # `|| true`: the assignment already exists on every deploy after
+          # the first, and `az role assignment create` errors in that case.
+          ACR_ID=$(az acr show --name "$ACR_NAME" --resource-group "$RESOURCE_GROUP" --query id -o tsv)
+          for APP in api agent; do
+            PRINCIPAL=$(az containerapp show --name "$APP" --resource-group "$RESOURCE_GROUP" --query identity.principalId -o tsv)
+            az role assignment create --assignee "$PRINCIPAL" --role AcrPull --scope "$ACR_ID" || true
+          done

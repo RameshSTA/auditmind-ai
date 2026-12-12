@@ -93,6 +93,45 @@ class PromptVersion:
 
 
 @dataclass(frozen=True)
+class LlmModelVersion:
+    """One pinned model version (``agent.llm_model_versions``) — the MLflow-style registry row.
+
+    ``alias`` is the app alias production callers load (``audit-primary``); ``vendor_model_id``
+    is the pinned provider model id (``anthropic/claude-sonnet-5-5``) — the same string the
+    gateway config's deployment uses. ``alias_role`` is ``champion`` (serves the alias's
+    traffic) or ``challenger`` (shadow at 0% share, canary at 5%, …). ``status`` is
+    ``dev`` | ``staging`` | ``prod`` | ``archived``; only a ``prod`` champion serves traffic.
+    ``eval_scores`` is the promotion gate's measured JSONB (citation precision/recall,
+    abstention rate, cost/task, latency p50/p95) and ``eval_run_id`` the run that measured
+    them; ``approver`` is the human who approved the promotion. ``rollback_target_id`` is
+    the version a rollback promotes — the previous champion, recorded at promote time, so
+    rollback is one alias update. ``index_pricing`` is INDEX data (secondary aggregators),
+    never a verified vendor price — see its ``pricing_source`` label.
+    """
+
+    id: str
+    alias: str
+    vendor_model_id: str
+    provider: str
+    status: str = "dev"
+    alias_role: str = "challenger"
+    traffic_share: int = 0
+    prompt_version_id: str | None = None
+    eval_scores: dict[str, Any] | None = None
+    eval_run_id: str | None = None
+    approver: str | None = None
+    deployed_at: datetime | None = None
+    rollback_target_id: str | None = None
+    residency: str = "global"
+    index_pricing: dict[str, Any] | None = None
+    pricing_source: str | None = None
+    notes: str | None = None
+    created_by: str | None = None
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class EvalRun:
     """One persisted retrieval-eval run over supplied answer/passage cases
     (``agent.eval_runs``).
@@ -113,6 +152,9 @@ class EvalRun:
     aggregate: dict[str, Any]
     created_by: str | None = None
     created_at: datetime | None = None
+    # The LiteLLM alias the run measured (``audit-primary``, a challenger under test, ...).
+    # None for runs recorded before Wave 1 — those report under "unlabelled".
+    model_alias: str | None = None
 
 
 @dataclass(frozen=True)
@@ -169,12 +211,25 @@ class ModelResponse:
     per-run cost accounting the gateway centralizes. It is *not* the raw provider response object —
     keeping the port's return type provider-agnostic is the whole point of routing through a
     gateway: a node reasons over ``ModelResponse``, never over a provider-specific payload.
+
+    ``model`` is the alias that *actually produced* the answer. When the Router's fallback
+    chain served the call, that differs from the alias asked for: ``fallback_used`` is True,
+    ``requested_model`` names the alias asked for, and ``model`` names the alias that answered
+    — so cost accounting prices the model that ran, and the fallback is visible in the usage
+    ledger, provenance and UI rather than silently hidden. With no fallback all three agree
+    (``requested_model`` defaults to ``model`` when unset).
     """
 
     text: str
     model: str
     input_tokens: int = 0
     output_tokens: int = 0
+    requested_model: str | None = None
+    fallback_used: bool = False
+
+    def __post_init__(self) -> None:
+        if self.requested_model is None:
+            object.__setattr__(self, "requested_model", self.model)
 
 
 @dataclass
@@ -188,6 +243,84 @@ class PromptMessage:
 
     role: str
     content: str
+
+
+@dataclass(frozen=True)
+class AiConfig:
+    """One engagement's AI settings (``agent.ai_configs``) — the user-facing
+    choice surface for the AI tools (Wave 2, item 6).
+
+    ``model_primary`` is the alias agent nodes route to (``"audit-primary"`` — Claude Sonnet
+    5.5 since Wave 1); ``model_fast`` is the alias for lightweight, high-volume calls (the Ray
+    router) (``"audit-cheap"`` — Haiku 5.5 / GPT-6 Luna since Wave 1). ``top_k`` is
+    the retrieval depth every hybrid search in the engagement uses.
+    ``guardrail_strictness`` is ``"standard"`` (block on injection, redact
+    PII) or ``"strict"`` (block on injection *and* on any detected PII).
+    ``temperature`` is the sampling temperature for every model call in the
+    engagement (0.0 = deterministic, the audit-safe default).
+    ``daily_budget_usd`` is the trailing-24h spend limit that *blocks* new
+    runs/chat turns once exceeded (``None`` = no limit); cost is priced from
+    the gateway config, and an unpriced model means the spend is unknown, so
+    the limit cannot block on unknown cost — it allows and logs.
+    ``eval_pending`` is true from the moment any setting changes until the
+    next standing-eval run completes (``last_eval_run_id``), so the UI can
+    show that the published numbers predate the current settings.
+
+    Per-task models (Wave 1): ``model_rag`` / ``model_orchestration`` /
+    ``model_classification`` / ``model_adjudication`` / ``model_report`` are nullable
+    registry aliases — ``None`` means "the task's default" (see
+    :meth:`resolve_task_model`), so an engagement that never chose a per-task model runs
+    exactly as before. ``data_residency`` is ``"standard"`` (global routing) or
+    ``"au-only"`` (the gateway must serve only ``au`` deployments; a fallback across the
+    residency boundary is refused, never silently taken).
+    """
+
+    engagement_id: str
+    model_primary: str = "audit-primary"
+    model_fast: str = "audit-cheap"
+    top_k: int = 5
+    guardrail_strictness: str = "standard"
+    temperature: float = 0.0
+    daily_budget_usd: float | None = None
+    eval_pending: bool = False
+    last_eval_run_id: str | None = None
+    model_rag: str | None = None
+    model_orchestration: str | None = None
+    model_classification: str | None = None
+    model_adjudication: str | None = None
+    model_report: str | None = None
+    data_residency: str = "standard"
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+    def resolve_task_model(self, task: str) -> str:
+        """The registry alias a task runs under: the engagement's per-task choice when set,
+        else the task's default (``model_primary`` for rag/orchestration/report,
+        ``model_fast`` for classification, ``audit-escalation`` for adjudication — the
+        escalation alias is the adjudicator because adjudication is where a second, stronger
+        model earns its keep)."""
+        chosen = {
+            "rag": self.model_rag,
+            "orchestration": self.model_orchestration,
+            "classification": self.model_classification,
+            "adjudication": self.model_adjudication,
+            "report": self.model_report,
+        }.get(task)
+        if chosen:
+            return chosen
+        if task in ("rag", "orchestration", "report"):
+            return self.model_primary
+        if task == "classification":
+            return self.model_fast
+        if task == "adjudication":
+            return "audit-escalation"
+        raise ValueError(f"unknown AI task {task!r}")
+
+    @classmethod
+    def defaults(cls, engagement_id: str) -> AiConfig:
+        """The safe defaults for an engagement with no stored row — what the
+        API returns and what runs use until the user changes a setting."""
+        return cls(engagement_id=engagement_id)
 
 
 @dataclass(frozen=True)
@@ -221,7 +354,7 @@ class RetrievedChunk:
 
 @dataclass(frozen=True)
 class Message:
-    """One turn in a user's private AI Copilot conversation for one engagement (``agent.messages``).
+    """One turn in a user's private Ray conversation for one engagement (``agent.messages``).
 
     Private per ``(engagement_id, user_id)`` — a working session with the assistant, not a
     team-shared record the way a finding or a report is. ``run_id`` is set only when
@@ -255,3 +388,44 @@ class ToolPermission:
     tool_name: str
     allowed_agents: frozenset[str] = field(default_factory=frozenset)
     write: bool = False
+
+
+@dataclass(frozen=True)
+class RunStep:
+    """One executed graph node inside a run (``agent.run_steps``) — the
+    durable step trace the UI renders.
+
+    ``duration_ms`` is the wall time between this node's completion and the
+    previous node's completion as observed by the stream (the first step's
+    is measured from the drive start) — the time the graph spent reaching
+    that node, not a per-node profiler measurement. ``output_keys`` names the
+    state keys the node wrote, never their values: node outputs can carry
+    evidence text, so values stay in the checkpoint, not in this table.
+    """
+
+    id: str
+    run_id: str
+    engagement_id: str
+    sequence: int
+    node_name: str
+    status: str  # "succeeded" | "failed" | "halted" (kill-switch stop)
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
+    duration_ms: int | None = None
+    output_keys: list[str] = field(default_factory=list)
+    error: str | None = None
+
+
+@dataclass(frozen=True)
+class KillSwitchEvent:
+    """One kill-switch change (``agent.kill_switch_events``), append-only.
+
+    The table is the audit trail: every engage/disengage records who did it
+    and why. The current state is the latest row; no row means disengaged.
+    """
+
+    id: str
+    active: bool
+    actor_id: str
+    reason: str
+    created_at: datetime | None = None

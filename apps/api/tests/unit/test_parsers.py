@@ -101,3 +101,81 @@ class TestParserRouter:
         pdf_bytes = _make_real_pdf("PDF via default router.")
         pdf_result = router.parse(mime_type="application/pdf", content=pdf_bytes)
         assert "PDF via default router." in pdf_result
+
+
+class TestPdfOcrPrecedence:
+    """Phase 1, item 1 — the two-path precedence, wired explicitly:
+
+    native-PDF text layer first, scan/image-only path via OCR second, and a
+    loud ``OcrUnavailableError`` (never a silent empty document) when the OCR
+    backend is missing.
+    """
+
+    def test_native_text_layer_wins_and_ocr_is_never_called(self) -> None:
+        """A PDF with real text must not touch OCR at all — the fake OCR
+        extractor raises if called, proving precedence."""
+
+        class ExplodingOcr:
+            def extract_text(self, image_png: bytes) -> str:
+                raise AssertionError("OCR must not run when native text exists")
+
+        parser = PyPdfParser(ocr_extractor=ExplodingOcr())  # type: ignore[arg-type]
+        result = parser.parse(_make_real_pdf("Native text layer present."))
+        assert "Native text layer present." in result
+
+    def test_scanned_pdf_uses_ocr_fallback(self) -> None:
+        """An image-only PDF (no text layer) falls back to OCR — the fake
+        returns text, proving the second path is actually wired."""
+
+        class FakeOcr:
+            def __init__(self) -> None:
+                self.calls = 0
+
+            def extract_text(self, image_png: bytes) -> str:
+                self.calls += 1
+                return "OCR read this page."
+
+        ocr = FakeOcr()
+        parser = PyPdfParser(ocr_extractor=ocr)
+        pdf = FPDF()
+        pdf.add_page()
+        empty_pdf_bytes = bytes(pdf.output())
+
+        result = parser.parse(empty_pdf_bytes)
+
+        assert result == "OCR read this page."
+        assert ocr.calls == 1
+
+    def test_scanned_pdf_without_ocr_backend_fails_loudly(self) -> None:
+        """No OCR backend wired: a scanned PDF is a loud failure naming the
+        missing backend, never a silently empty document."""
+        parser = PyPdfParser(ocr_extractor=None)
+        pdf = FPDF()
+        pdf.add_page()
+        empty_pdf_bytes = bytes(pdf.output())
+
+        with pytest.raises(DocumentParsingError, match="requires OCR"):
+            parser.parse(empty_pdf_bytes)
+
+    def test_default_router_raises_ocr_unavailable_when_binary_missing(self) -> None:
+        """The default router wires the real Tesseract adapter. In this
+        environment the ``tesseract`` binary is absent, so a scanned PDF
+        raises ``OcrUnavailableError`` — the loud failure the plan requires.
+        (In a deployment with tesseract installed, OCR runs and finds no
+        text, which is still a ``DocumentParsingError`` — the same assertion
+        holds either way, since ``OcrUnavailableError`` subclasses it.)"""
+        from auditmind_api.ingestion.application.exceptions import OcrUnavailableError
+
+        router = default_parser_router()
+        pdf = FPDF()
+        pdf.add_page()
+        empty_pdf_bytes = bytes(pdf.output())
+
+        with pytest.raises(DocumentParsingError):
+            router.parse(mime_type="application/pdf", content=empty_pdf_bytes)
+        # And the specific error type when the binary is genuinely absent:
+        import shutil
+
+        if shutil.which("tesseract") is None:
+            with pytest.raises(OcrUnavailableError):
+                router.parse(mime_type="application/pdf", content=empty_pdf_bytes)

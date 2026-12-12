@@ -9,6 +9,28 @@ from fastapi import status
 from auditmind_api.shared.errors import AuditMindError
 
 
+class UnsignedFindingsBlockReportError(AuditMindError):
+    """Raised when report generation is attempted while any finding for the
+    engagement is still ``draft`` — unsigned, so its content has not passed
+    human sign-off.
+
+    The HTTP envelope (``ProblemDetail``) carries only ``type``/``title``/
+    ``status``/``detail``/``trace_id``, so the unsigned findings are listed
+    in ``detail`` as readable text — the 409 response names every finding
+    that must be dispositioned first. The structured list rides on
+    ``unsigned_findings`` (id, title, severity, status per finding) for
+    service-level callers and tests.
+    """
+
+    type_slug = "unsigned-findings-block-report"
+    title = "Report generation blocked by unsigned findings"
+    status_code = status.HTTP_409_CONFLICT
+
+    def __init__(self, detail: str, *, unsigned_findings: list[dict[str, str]]) -> None:
+        super().__init__(detail)
+        self.unsigned_findings = unsigned_findings
+
+
 class InvalidFindingTransitionError(AuditMindError):
     """Raised when confirming or rejecting a finding that isn't currently ``draft``.
 

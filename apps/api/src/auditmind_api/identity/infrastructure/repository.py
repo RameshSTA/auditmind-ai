@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import select, text
+import uuid
+
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auditmind_api.identity.domain.entities import (
@@ -42,6 +44,15 @@ def _to_membership_entity(model: EngagementMembershipModel) -> EngagementMembers
 class PostgresUserRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
+
+    async def get_by_id(self, user_id: str) -> User | None:
+        try:
+            user_uuid = uuid.UUID(user_id)
+        except (ValueError, AttributeError, TypeError):
+            return None
+        result = await self._session.execute(select(UserModel).where(UserModel.id == user_uuid))
+        model = result.scalar_one_or_none()
+        return _to_user_entity(model) if model else None
 
     async def get_by_entra_object_id(self, entra_object_id: str) -> User | None:
         result = await self._session.execute(
@@ -141,6 +152,15 @@ class PostgresEngagementMembershipRepository:
             )
             for membership, user in result.all()
         ]
+
+    async def remove_member(self, *, engagement_id: str, user_id: str) -> None:
+        await self._session.execute(
+            delete(EngagementMembershipModel).where(
+                EngagementMembershipModel.engagement_id == uuid.UUID(engagement_id),
+                EngagementMembershipModel.user_id == uuid.UUID(user_id),
+            )
+        )
+        await self._session.flush()
 
     async def list_for_current_user_with_engagement_names(self) -> list[EngagementSummary]:
         result = await self._session.execute(

@@ -9,6 +9,7 @@ in the schema would appear to work in testing while doing nothing in reality.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from typing import Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
@@ -34,7 +35,19 @@ def get_engine(settings: Settings | None = None) -> AsyncEngine:
     global _engine, _session_factory
     if _engine is None:
         resolved_settings = settings or get_settings()
-        _engine = create_async_engine(resolved_settings.database_url, pool_pre_ping=True)
+        connect_args: dict[str, Any] = {}
+        if resolved_settings.db_statement_timeout_ms > 0:
+            connect_args["server_settings"] = {
+                "statement_timeout": str(resolved_settings.db_statement_timeout_ms)
+            }
+        _engine = create_async_engine(
+            resolved_settings.database_url,
+            pool_pre_ping=True,
+            pool_size=resolved_settings.db_pool_size,
+            max_overflow=resolved_settings.db_max_overflow,
+            pool_timeout=resolved_settings.db_pool_timeout_seconds,
+            connect_args=connect_args,
+        )
         _session_factory = async_sessionmaker(_engine, expire_on_commit=False)
     return _engine
 

@@ -91,7 +91,10 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
         await conn.execute(text("DELETE FROM kg.entity_candidates"))
         await conn.execute(text("DELETE FROM risk.risk_scores"))
         await conn.execute(text("DELETE FROM risk.anomalies"))
-        await conn.execute(text("DELETE FROM risk.transactions"))
+        await conn.execute(text("TRUNCATE risk.transactions CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE entra_object_id = :oid"),
@@ -136,9 +139,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -151,9 +152,7 @@ def client(
     )
     monkeypatch.setenv("AUDITMIND_NEO4J_URI", os.environ["AUDITMIND_NEO4J_URI"])
     monkeypatch.setenv("AUDITMIND_NEO4J_USER", os.environ.get("AUDITMIND_NEO4J_USER", "neo4j"))
-    monkeypatch.setenv(
-        "AUDITMIND_NEO4J_PASSWORD", os.environ.get("AUDITMIND_NEO4J_PASSWORD", "")
-    )
+    monkeypatch.setenv("AUDITMIND_NEO4J_PASSWORD", os.environ.get("AUDITMIND_NEO4J_PASSWORD", ""))
     monkeypatch.setenv("AUDITMIND_BLOB_STORAGE_ROOT", str(tmp_path / "blobs"))
     get_settings.cache_clear()
 

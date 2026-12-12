@@ -47,7 +47,7 @@ export function AdministrationPanel({ engagementId }: { engagementId: string }) 
                 <td>{entry.display_name}</td>
                 <td className="mono">{entry.email || "—"}</td>
                 <td>{entry.role}</td>
-                <td className="muted">{new Date(entry.granted_at).toLocaleString()}</td>
+                <td className="muted">{new Date(entry.granted_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}</td>
               </tr>
             ))}
           </tbody>

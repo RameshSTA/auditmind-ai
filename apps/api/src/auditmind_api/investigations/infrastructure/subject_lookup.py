@@ -25,7 +25,7 @@ class PostgresInvestigationSubjectLookup:
         if table is None:
             return None
         result = await self._session.execute(
-            text(f"SELECT engagement_id FROM {table} WHERE id = :subject_id"),
+            text(f"SELECT engagement_id FROM {table} WHERE id = :subject_id"),  # noqa: S608
             {"subject_id": subject_id},
         )
         row = result.first()

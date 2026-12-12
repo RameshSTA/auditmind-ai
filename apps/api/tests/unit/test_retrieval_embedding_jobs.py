@@ -186,9 +186,7 @@ async def test_run_embedding_job_generator_failure_marks_job_failed() -> None:
     job = await service.start_embedding_job(engagement_id="eng-1", document_id="doc-1")
 
     with pytest.raises(RuntimeError, match="model exploded"):
-        await service.run_embedding_job(
-            job_id=job.id, engagement_id="eng-1", document_id="doc-1"
-        )
+        await service.run_embedding_job(job_id=job.id, engagement_id="eng-1", document_id="doc-1")
 
     stored = repository.jobs[job.id]
     assert stored.status is EmbeddingJobStatus.FAILED
@@ -233,9 +231,7 @@ async def test_embedding_job_methods_without_a_job_store_raise_clearly() -> None
     with pytest.raises(EmbeddingJobStoreMissingError, match="EmbeddingJobRepository"):
         await service.start_embedding_job(engagement_id="eng-1", document_id="doc-1")
     with pytest.raises(EmbeddingJobStoreMissingError, match="EmbeddingJobRepository"):
-        await service.run_embedding_job(
-            job_id="job-1", engagement_id="eng-1", document_id="doc-1"
-        )
+        await service.run_embedding_job(job_id="job-1", engagement_id="eng-1", document_id="doc-1")
     with pytest.raises(EmbeddingJobStoreMissingError, match="EmbeddingJobRepository"):
         await service.get_embedding_job(job_id="job-1", engagement_id="eng-1")
 
@@ -255,9 +251,7 @@ async def test_run_embedding_job_for_another_engagement_is_not_found() -> None:
     job = await service.start_embedding_job(engagement_id="eng-1", document_id="doc-1")
 
     with pytest.raises(NotFoundError):
-        await service.run_embedding_job(
-            job_id=job.id, engagement_id="eng-2", document_id="doc-1"
-        )
+        await service.run_embedding_job(job_id=job.id, engagement_id="eng-2", document_id="doc-1")
 
 
 async def test_get_embedding_job_scoped_to_its_engagement() -> None:

@@ -37,6 +37,8 @@ WORKDIR /app
 COPY alembic.ini ./
 COPY migrations ./migrations
 COPY config ./config
+# Fixed evaluation sets (read at runtime by the standing/golden eval endpoints).
+COPY tests/eval ./tests/eval
 
 USER auditmind
 

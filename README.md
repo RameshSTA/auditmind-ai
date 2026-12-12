@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=AuditMind%20AI&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Enterprise%20Agentic-AI%20Audit%20Intelligence%20Platform&descAlignY=60&descSize=18&descColor=cccccc" width="100%"/>
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=Evidline&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Every%20transaction%20tested.%20Every%20finding%20cited.&descAlignY=60&descSize=18&descColor=cccccc" width="100%"/>
 </div>
 
 <div align="center">
@@ -10,13 +10,13 @@
 
 <div align="center">
 
-**Version:** 0.1.0 &nbsp;·&nbsp; **Status:** Actively developed, pre-production &nbsp;·&nbsp; **Author:** [Ramesh Shrestha](https://github.com/RameshSTA)
+**Version:** 1.0.0 &nbsp;·&nbsp; **Status:** v1 — deployable ([runbook](docs/DEPLOYMENT.md) · [changelog](CHANGELOG.md) · [selling guide](docs/SELLING_EVIDLINE.md)) &nbsp;·&nbsp; **Author:** [Ramesh Shrestha](https://github.com/RameshSTA)
 
 [![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Hexagonal-3b6e4d?style=for-the-badge)](#4-technology-stack)&nbsp;
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%2B%20React%2019-1c2a4a?style=for-the-badge)](#4-technology-stack)&nbsp;
 [![Agents](https://img.shields.io/badge/Agents-LangGraph%20%2B%20LiteLLM-6b4fa0?style=for-the-badge)](#5-ai-architecture)&nbsp;
 [![Data](https://img.shields.io/badge/Data-Postgres%20%2B%20pgvector%20%2B%20Neo4j-2c5f7c?style=for-the-badge)](#12-database-design)&nbsp;
-[![Tests](https://img.shields.io/badge/Unit%20Tests-403%20passing-2f6f3e?style=for-the-badge)](#16-testing)&nbsp;
+[![Tests](https://img.shields.io/badge/Unit%20Tests-1840%20passing%20(unit%20only)-2f6f3e?style=for-the-badge)](#16-testing)&nbsp;
 [![License](https://img.shields.io/badge/License-Proprietary-9b6b1f?style=for-the-badge)](#21-license)
 
 </div>
@@ -27,11 +27,11 @@
 
 ### 🎬 Live Walkthrough — new design
 
-[![AuditMind AI walkthrough in the new Google AI design — the problem, upload evidence, hybrid search, risk scan, finding review, human sign-off, and report download](assets/demo-walkthrough.gif)](assets/demo-walkthrough-new-design.mp4)
+[![AuditMind AI walkthrough in the new AuditMind design — the problem, upload evidence, hybrid search, risk scan, finding review, human sign-off, and report download](assets/demo-walkthrough.gif)](assets/demo-walkthrough-new-design.mp4)
 
-<sub>72-second walkthrough ([MP4, 619 KB](assets/demo-walkthrough-new-design.mp4); GIF above is the inline preview) in the new Google AI design — clean white layout, blue #1a73e8, huge centred hero — showing the real flow in plain English: (1) the problem — auditors checking only a sample by hand; (2) upload evidence; (3) hybrid search with citations; (4) run the risk scan on every transaction; (5) review a finding in plain English; (6) confirm it — human sign-off; (7) download the report. **This is a rendered walkthrough of the new UI, not a screen recording of the live stack** — a fresh recording of the live app needs Docker (`make dev`), which was not available when this was made. Sample data only — no real client data.</sub>
+<sub>72-second walkthrough ([MP4, 619 KB](assets/demo-walkthrough-new-design.mp4); GIF above is the inline preview) in the new AuditMind design — clean white layout, blue #1a73e8, huge centred hero — showing the real flow in plain English: (1) the problem — auditors checking only a sample by hand; (2) upload evidence; (3) hybrid search with citations; (4) run the risk scan on every transaction; (5) review a finding in plain English; (6) confirm it — human sign-off; (7) download the report. **This is a rendered walkthrough of the new UI, not a screen recording of the live stack** — a fresh recording of the live app needs Docker (`make dev`), which was not available when this was made. Sample data only — no real client data.</sub>
 
-<sub>Earlier recording: the 41-second walkthrough ([MP4, 753 KB](assets/demo-walkthrough.mp4)) is a real screen recording of the app against the live local stack with the checked-in sample engagement ("FY2026 Q1 Accounts Payable Audit"), but it shows the earlier dark-blue UI, not the current Google AI rebuild in `apps/web`.</sub>
+<sub>Earlier recording: the 41-second walkthrough ([MP4, 753 KB](assets/demo-walkthrough.mp4)) is a real screen recording of the app against the live local stack with the checked-in sample engagement ("FY2026 Q1 Accounts Payable Audit"), but it shows the earlier dark-blue UI, not the current AuditMind rebuild in `apps/web`.</sub>
 
 </div>
 
@@ -58,7 +58,7 @@ no human gate before it counts. AuditMind AI refuses both shortcuts.
 | Evidence review is manual, page by page, across hundreds of documents | Hybrid keyword + semantic search across every document, cited to an exact source offset |
 | Fraud signals hide in thousands of transactions no reviewer can eyeball at scale | A forensic rule engine *and* an ML ensemble score every transaction, cross-validated against its own accuracy |
 | "AI audit tools" assert findings with no traceable evidence | Every finding is evidence-cited and requires mandatory human confirm/reject before it counts |
-| A chatbot describes what it *would* do | An AI Copilot takes six real backend actions directly, or hands off to a 9-role LangGraph investigation agent |
+| A chatbot describes what it *would* do | An Ray takes six real backend actions directly, or hands off to a 9-role LangGraph investigation agent |
 | Vendor fraud rings hide across differently-formatted vendor names | A Neo4j knowledge graph resolves vendor identity deterministically and exposes the full payment network |
 
 <div align="justify">
@@ -66,7 +66,7 @@ no human gate before it counts. AuditMind AI refuses both shortcuts.
 **AI can propose, retrieve, and draft — but every artifact that leaves the system as a finding or
 report must be explicitly signed off by a person**, and every action the AI takes must be a real,
 auditable operation, never a fabricated confirmation. This shows up down to the level of individual
-prompts: the AI Copilot's own reference material (`copilot_reference.py`) is written to describe
+prompts: Ray's own reference material (`ray_reference.py`) is written to describe
 *only what the platform can currently do*, specifically so the model can never describe a
 designed-but-unbuilt feature as if it already shipped.
 
@@ -128,8 +128,8 @@ directly assert a finding with no human gate. AuditMind AI is built around a dif
 **AI can propose, retrieve, and draft — but every artifact that leaves the system as a finding or
 report must be explicitly signed off by a person**, and every action the AI takes must be a real,
 auditable operation, never a fabricated confirmation. This shows up everywhere in the codebase,
-down to the level of individual prompts: the AI Copilot's own reference material
-(`copilot_reference.py`) is written to describe *only what the platform can currently do*,
+down to the level of individual prompts: Ray's own reference material
+(`ray_reference.py`) is written to describe *only what the platform can currently do*,
 specifically to stop the model from describing designed-but-unbuilt features as if they existed.
 
 ### Target users
@@ -152,7 +152,7 @@ this README states exactly which of these can call it.
 | Model validation | A dedicated endpoint that cross-validates the ML signals (5-fold stratified k-fold, bootstrap cluster-stability, ablation of the combiner's own weights) — the platform measures its own model's separative power, not just its output |
 | Knowledge graph | Neo4j vendor entity resolution via Unicode-normalized exact matching across documents and transactions |
 | Findings & reporting | Evidence-cited findings, mandatory human confirm/reject, Markdown + PDF export |
-| AI Copilot | One router LLM call per message → grounded direct answer, a real backend action, or a hand-off to the investigation agent |
+| Ray | One router LLM call per message → grounded direct answer, a real backend action, or a hand-off to the investigation agent |
 | Investigation agent | A 9-role, 11-node LangGraph state machine with an input guardrail, an LLM-as-judge groundedness evaluator, an output guardrail, and a human-in-the-loop interrupt |
 | Audit trail | Append-only log with no `UPDATE`/`DELETE` grant at the database level |
 | Observability | OpenTelemetry traces/metrics, Prometheus, Grafana, out of the box in local dev |
@@ -191,7 +191,7 @@ this README states exactly which of these can call it.
 - ML fraud-scoring ensemble: Isolation Forest (`contamination="auto"`) + HDBSCAN (`min_cluster_size=5`) cohort clustering + vendor-tenure graph centrality, combined by fixed weights (`0.40 / 0.30 / 0.15 / 0.15`)
 - A dedicated model-validation endpoint: 5-fold stratified cross-validation, bootstrap cluster-stability analysis, and a per-signal ablation study
 - Neo4j knowledge graph for vendor entity resolution via Unicode (NFKC) normalization + case-folding — no fuzzy matching, a deterministic canonical key per vendor
-- AI Copilot: one router LLM call per chat message → direct answer, one of six real backend actions, or a hand-off to the investigation agent
+- Ray: one router LLM call per chat message → direct answer, one of six real backend actions, or a hand-off to the investigation agent
 - A 9-role, 11-node LangGraph investigation runtime: input guardrail → planner → a dispatched subset of four evidence specialists → context engineering → LLM-as-judge evaluator → output guardrail → human-in-the-loop interrupt → report generation
 - Least-privilege tool registry: every agent role is mapped to the exact tools it may call, denying anything not explicitly listed
 
@@ -199,7 +199,7 @@ this README states exactly which of these can call it.
 
 - Self-service sign-up/sign-in with role selection and just-in-time engagement provisioning
 - Keyboard-first command palette (<kbd>⌘</kbd>/<kbd>Ctrl</kbd>+<kbd>K</kbd>) sharing one navigation source of truth with the sidebar
-- Risk, Fraud Detection, Knowledge Graph, Findings, Reports, Investigations, Monitoring, Evaluation, and Copilot workspaces
+- Risk, Fraud Detection, Knowledge Graph, Findings, Reports, Investigations, Monitoring, Evaluation, and Ray workspaces
 - Toast confirmations for non-destructive actions, modal confirmations for mutations that need one
 
 ### Security Features
@@ -231,7 +231,7 @@ this README states exactly which of these can call it.
 
 This section describes **what this repository actually runs**. It is a local Docker Compose
 stack with two application processes, two databases, a filesystem blob volume, and an
-OpenTelemetry sidecar. There is no Kubernetes, Terraform, or cloud vector store in-tree.
+OpenTelemetry sidecar. Azure IaC (`infra/azure/main.bicep`, Container Apps) and a CD workflow exist for deployment; there is no Kubernetes or cloud vector store in-tree.
 
 The visual centre of the design is the **LangGraph investigation runtime**, sitting beside a
 **real RAG pipeline** (Postgres full-text + pgvector) and **fraud intelligence** (rule engine +
@@ -244,10 +244,10 @@ an investigation report counts.
 |---|---|---|
 | **User / presentation** | Next.js 15 App Router workspace. The browser only calls same-origin BFF routes; a session cookie stays on the server. | A SPA that holds a JWT and calls FastAPI from the browser |
 | **API / application** | `apps/api` — one FastAPI modular monolith with eight bounded contexts and hexagonal layers | A microservice per context |
-| **AI / agent intelligence** | `services/agent-orchestrator` — Copilot (one router LLM call) **or** an 11-node LangGraph investigation | One unconstrained chat loop that “does everything” |
+| **AI / agent intelligence** | `services/agent-orchestrator` — Ray (one router LLM call) **or** an 11-node LangGraph investigation | One unconstrained chat loop that “does everything” |
 | **Data** | PostgreSQL 16 + pgvector **and** Neo4j 5 as two different stores; local blob volume for files | Pinecone / Weaviate / a graph packed into Postgres |
 | **External services** | LiteLLM gateway (`primary-model` → `openai/gpt-4o`); Entra JWKS when configured | A hard-coded Anthropic SDK in the running config |
-| **Security / governance** | RS256 JWT, DB membership re-check, Postgres RLS, append-only audit log, HITL + finding confirm | RLS on Neo4j; a secrets manager; rate limiting |
+| **Security / governance** | RS256 JWT, DB membership re-check, Postgres RLS, append-only audit log, HITL + finding confirm, per-user/per-engagement/per-IP rate limiting (429 + `Retry-After`) | RLS on Neo4j; a secrets manager |
 | **Observability** | structlog JSON + OTLP → Collector → Prometheus → Grafana | Apps scraping Prometheus themselves |
 | **CI/CD** | Two GitHub Actions pipelines: lint, import-linter, mypy, tests, Docker **build as a check** | Image push, deploy, or cloud IaC |
 
@@ -273,7 +273,7 @@ flowchart LR
     end
 
     subgraph AILayer["AI / agent intelligence"]
-        AGENT["Copilot router + LangGraph<br/>agent-orchestrator :8001"]
+        AGENT["Ray router + LangGraph<br/>agent-orchestrator :8001"]
         LLM["LiteLLM gateway<br/>primary-model → gpt-4o"]
     end
 
@@ -295,7 +295,7 @@ flowchart LR
 
     AUD -->|"session cookie"| WEB
     WEB -->|"BFF bearer /v1"| CORE
-    WEB -->|"BFF copilot / runs"| AGENT
+    WEB -->|"BFF ray / runs"| AGENT
     ENTRA -->|"verify RS256 JWT"| CORE
     ENTRA -->|"verify RS256 JWT"| AGENT
     AGENT -->|"tools: search, scan, graph, draft"| CORE
@@ -315,13 +315,13 @@ flowchart LR
 **How a request actually moves.** The auditor never talks to Postgres, Neo4j, or LiteLLM
 directly. The UI talks to the BFF; the BFF attaches a bearer token; FastAPI or the agent
 service validates that token, re-checks engagement membership in the database, then either
-runs a use case or (for Copilot) spends one LLM call deciding what to do.
+runs a use case or (for Ray) spends one LLM call deciding what to do.
 
 ### Primary audit-investigation flow
 
 This is the path the product is built around:
 
-1. **Auditor works in a panel** (documents, risk, knowledge graph, findings, investigations, Copilot).
+1. **Auditor works in a panel** (documents, risk, knowledge graph, findings, investigations, Ray).
 2. **BFF** (`apps/web/src/app/api/bff/`) uses the session cookie, mints/attaches a bearer token
    **on the server**, and proxies to `apps/api` (`:8000`) or `agent-orchestrator` (`:8001`).
 3. **Authentication.** `shared/auth.py` verifies RS256 against a JWKS URI (`AUDITMIND_ENTRA_*` /
@@ -331,11 +331,11 @@ This is the path the product is built around:
 4. **Authorization.** JWT `roles` are a coarse gate. Engagement access is **re-read from
    `identity.engagement_members`**, not trusted from the token. The session then
    `SET app.current_user_id` so **Row-Level Security** filters every engagement-scoped table.
-5. **Copilot** (`POST /v1/engagements/{id}/copilot/messages`) makes **one** router LLM call and
+5. **Ray** (`POST /v1/engagements/{id}/ray/messages`) makes **one** router LLM call and
    must return JSON: `"answer"` | `"action"` | `"investigate"`. Invalid JSON falls back to
-   `"answer"`. Direct answers are grounded in `copilot_reference.py` (what the platform can do
+   `"answer"`. Direct answers are grounded in `ray_reference.py` (what the platform can do
    *today*). Actions are six real HTTP calls into `apps/api`, allowed only for the
-   `copilot_actions` tool-registry role. Investigate hands off to LangGraph.
+   `ray_actions` tool-registry role. Investigate hands off to LangGraph.
 6. **LangGraph** gathers evidence through least-privilege tools (hybrid search, graph traverse,
    anomaly/risk reads, finding drafts). Specialists do not call `run_risk_scan` themselves —
    they explain scores the API already computed.
@@ -348,18 +348,18 @@ This is the path the product is built around:
 ```mermaid
 sequenceDiagram
     actor Auditor
-    participant UI as CopilotPanel
+    participant UI as RayPanel
     participant Orc as agent-orchestrator
-    participant Router as CopilotChatService
+    participant Router as RayChatService
     participant API as apps/api
     participant Graph as LangGraph runtime
 
     Auditor->>UI: Sends a chat message
-    UI->>Orc: POST /v1/engagements/{id}/copilot/messages
+    UI->>Orc: POST /v1/engagements/{id}/ray/messages
     Orc->>Router: send_message()
     Router->>Router: One LLM call → JSON: answer / action / investigate
     alt Direct answer
-        Router-->>UI: Grounded in copilot_reference.py
+        Router-->>UI: Grounded in ray_reference.py
     else One of six real actions
         Router->>API: HTTP call (scan, score, resolve vendors, ...)
         API-->>Router: Real result
@@ -378,7 +378,7 @@ sequenceDiagram
 **Nine investigation roles** (`planner`, `retrieval`, `sql`, `knowledge_graph`,
 `fraud_detection`, `context_engineering`, `evaluation`, `guardrail`, `report_generation`)
 compile to **eleven nodes**: `guardrail` runs twice (in and out), and `hitl` is a checkpoint,
-not a role. A tenth enum value, `copilot_actions`, exists only for Copilot’s mutating tools
+not a role. A tenth enum value, `ray_actions`, exists only for Ray’s mutating tools
 and is not a graph node.
 
 ```mermaid
@@ -429,7 +429,7 @@ Keep these as **two stores with two isolation stories**:
 
 | Store | Holds | Isolation |
 |---|---|---|
-| **PostgreSQL 16 + pgvector** | Identity, documents, chunks, embeddings, transactions, anomalies, findings, reports, investigations, audit events, Copilot `agent.messages` | **RLS** on engagement-scoped tables; app connects as least-privilege `auditmind_app` |
+| **PostgreSQL 16 + pgvector** | Identity, documents, chunks, embeddings, transactions, anomalies, findings, reports, investigations, audit events, Ray `agent.messages` | **RLS** on 27 tables in `apps/api` with `FORCE` (25 engagement-scoped + `identity.engagement_members` self-only + `risk.model_versions` global-by-role, same precedent as the agent's `agent.prompt_versions`); `identity.users` / `tenants` / `engagements` have no RLS — see §12; app connects as least-privilege `auditmind_app` |
 | **Neo4j 5** | Canonical vendor nodes and payment links (`MERGE`, NFKC + casefold exact match — not fuzzy) | **Application filters** (Neo4j has no RLS). Cross-engagement leakage is a code concern, tested in integration tests |
 | **Local blob volume** | Original uploads and lazily rendered PDFs | Filesystem path under `AUDITMIND_BLOB_STORAGE_ROOT`; coded as a stand-in for Azure Blob |
 
@@ -448,7 +448,7 @@ Two gates, same governance idea (`approve` / `reject` / `edit`):
   migration `d3a70004de04`): a run paused for review survives a process restart. In-memory
   (`InMemorySaver`) is only a loud fallback if Postgres is unreachable at startup.
 
-The UI’s live HITL path is Copilot `.../copilot/messages/{id}/resolve`, not a separate
+The UI’s live HITL path is Ray `.../ray/messages/{id}/resolve`, not a separate
 standalone agent-runs BFF (those unused proxy routes were removed).
 
 ### High-level service map (bounded contexts)
@@ -471,7 +471,7 @@ flowchart LR
     end
 
     subgraph Agents["services/agent-orchestrator"]
-        Copilot["Copilot chat<br/>(router LLM call)"]
+        Ray["Ray chat<br/>(router LLM call)"]
         Graph["LangGraph<br/>9 investigation roles, 11 nodes"]
         Tools["Least-privilege tool registry"]
     end
@@ -489,9 +489,9 @@ flowchart LR
     end
 
     UI -->|bearer token, server-side| Backend
-    UI -->|copilot chat| Copilot
-    Copilot -->|direct action, real HTTP| Backend
-    Copilot -->|multi-step handoff| Graph
+    UI -->|ray chat| Ray
+    Ray -->|direct action, real HTTP| Backend
+    Ray -->|multi-step handoff| Graph
     Graph --> Tools --> Backend
     Backend --> PG
     KG --> Neo
@@ -520,10 +520,12 @@ flowchart TB
 ```
 
 `import-linter` enforces this in CI: `domain` cannot import `infrastructure` or `interface`;
-one context cannot reach into another context's internals. One acknowledged exception exists
-by design: `reporting`, `risk`, and `investigations` each carry their own byte-identical
-`PostgresAuditTrailRecorder` in their own `infrastructure/` layer rather than importing
-`audit_trail` — duplication in exchange for a clean dependency graph.
+one context cannot reach into another context's internals. The audit-trail recorder is the one
+deliberate shared exception, and it is safe because it lives in `shared/` (the cross-cutting
+kernel, like `shared/orm_base.py`) and writes with raw SQL against the table-path string — it
+imports nothing from any bounded context, so no context depends on another context's internals.
+`reporting`, `risk` and `investigations` each keep a thin re-export in their own
+`infrastructure/audit_recorder.py` so their existing import paths do not change.
 
 ### Request lifecycle (BFF + JWT + RLS)
 
@@ -552,14 +554,16 @@ sequenceDiagram
 
 - **Backend.** FastAPI + SQLAlchemy 2.0 async + Alembic. Contexts under
   `apps/api/src/auditmind_api/`: `identity`, `ingestion`, `retrieval`, `risk`, `kg`,
-  `reporting`, `audit_trail`, `investigations`, plus `shared/` (settings, auth, logging,
+  `reporting`, `audit_trail`, `investigations`, `etl` (Phase 7 Spark SQL medallion
+  pipelines), plus `shared/` (settings, auth, logging,
   telemetry, Neo4j driver, ORM base, roles). HTTP routes: [Section 11](#11-api-documentation).
 - **Frontend.** Next.js 15, TanStack Query, Tailwind. BFF under `apps/web/src/app/api/bff/`
-  proxies to both backends. Frontend tests: Vitest, 16 tests (`tests/nav.test.ts` — 6 nav
-  tests — plus `tests/engineering.test.ts` — 10 helper tests for pipeline runs, data-quality
-  summaries, eval runs, prompt versions and the model registry); no component tests yet.
+  proxies to both backends. Frontend tests: Vitest, 100 tests (`tests/` — nav,
+  workspace, catalog, query/notebook, charts, governance, component, virtualization,
+  ETL-helper and knowledge-graph layout tests); `tsc --noEmit`, `next lint` and
+  `next build` all clean.
 - **Agent service.** Routes are still declared in `main.py` (not split per-context the way
-  `apps/api` is). Copilot messages are RLS-scoped to `user_id` so teammates do not see each
+  `apps/api` is). Ray messages are RLS-scoped to `user_id` so teammates do not see each
   other's chats.
 
 ### Deployment architecture (what `make dev` starts)
@@ -587,8 +591,9 @@ flowchart TB
 ```
 
 Compose comments in this repo state it is **local development and CI**, not a production
-deployment target. No Terraform, Bicep, or Kubernetes manifests exist. The `build-image` CI
-job builds the Docker image as a correctness check and **does not push** a registry.
+deployment target. Azure deployment lives separately in `infra/azure/main.bicep` (Container Apps,
+ACR, Key Vault, PostgreSQL Flexible Server, Redis) and `.github/workflows/cd.yml`, which builds, pushes
+to ACR and deploys; the `build-image` CI job itself only builds as a correctness check.
 
 ### Security architecture (summary)
 
@@ -633,9 +638,9 @@ There is no CD job. Production deploy is [Future Enhancements](#19-future-enhanc
 | Hybrid search | Fused by reciprocal rank fusion (`GET /search/hybrid`, k=60) and the default in the UI, the BFF, and the agent's retrieval tool; single legs still callable separately |
 | Agent checkpoints | **Durable Postgres** (`AsyncPostgresSaver`, `agent_checkpoints` schema); falls back to in-memory with a loud warning only if Postgres is unreachable at startup |
 | Neo4j tenancy | Application-enforced, not RLS |
-| Production | Compose on a single host; **no** cloud IaC or image push |
-| Secrets / rate limits | Env vars only; no Key Vault; no limiter |
-| Frontend tests | Vitest unit tests only (nav + engineering helpers: pipeline runs, data-quality summaries, eval runs, prompt versions, model registry); no component tests yet |
+| Production | Azure Container Apps via `infra/azure/main.bicep` + `cd.yml` (not yet exercised against a live subscription from this repo); Compose for local/CI |
+| Secrets / rate limits | Pluggable secret store (env vars locally, Azure Key Vault in cloud); Redis-backed rate limiter (429 + `Retry-After`) |
+| Frontend tests | Vitest unit tests only — 100 tests (nav, workspace, catalog, query/notebook, charts, governance, component, virtualization, ETL-helper, knowledge-graph layout, AI-tools, Wave 3 panels); no end-to-end browser tests |
 | Embedding jobs | Sync by default from the UI — the Evidence panel's "Generate embeddings" button calls the sync endpoint (`POST .../embeddings` → 201); async jobs (`POST .../embeddings/jobs` → 202 + poll, per-document history) are available and are what the seed script uses |
 
 Further design notes: RAG [§8](#8-retrieval-augmented-generation-rag), fraud [§9](#9-fraud-detection--the-ml-risk-ensemble),
@@ -662,12 +667,13 @@ flowchart TB
 ```
 
 `import-linter` enforces this one-directionally in CI: `domain` cannot import `infrastructure` or
-`interface`; one context cannot reach into another context's internals. One acknowledged exception
-exists by design, not oversight: `reporting`, `risk`, and `investigations` each carry their own
-byte-identical `PostgresAuditTrailRecorder` implementation in their own `infrastructure/` layer,
-rather than importing a shared one from `audit_trail` — the duplication is the price paid to keep
-every context's dependency graph free of a cross-context import, and is treated as an acceptable,
-intentional trade-off, not dead code to consolidate.
+`interface`; one context cannot reach into another context's internals. The audit-trail recorder
+is the one deliberate shared exception, and it is safe because it lives in `shared/` (the
+cross-cutting kernel) and writes with raw SQL — it imports nothing from any bounded context, so
+no context depends on another context's internals. `reporting`, `risk` and `investigations` each
+keep a thin re-export in their own `infrastructure/audit_recorder.py`; the earlier three
+separate copies (which differed only in their docstrings) were deduplicated into that one
+shared implementation in Phase 0.
 
 ### Request Lifecycle
 
@@ -692,23 +698,23 @@ sequenceDiagram
     Web-->>Auditor: Updated UI
 ```
 
-### AI Copilot / Investigation Flow
+### Ray / Investigation Flow
 
 ```mermaid
 sequenceDiagram
     actor Auditor
-    participant UI as CopilotPanel
+    participant UI as RayPanel
     participant Orc as agent-orchestrator
-    participant Router as CopilotChatService (router LLM call)
+    participant Router as RayChatService (router LLM call)
     participant API as apps/api (real HTTP)
     participant Graph as LangGraph runtime
 
     Auditor->>UI: Sends a chat message
-    UI->>Orc: POST /v1/engagements/{id}/copilot/messages
+    UI->>Orc: POST /v1/engagements/{id}/ray/messages
     Orc->>Router: send_message()
     Router->>Router: One LLM call → JSON: "answer" | "action" | "investigate"
     alt Direct answer
-        Router-->>UI: Grounded answer (copilot_reference.py facts only)
+        Router-->>UI: Grounded answer (ray_reference.py facts only)
     else One of six real actions
         Router->>API: HTTP call (e.g. run_risk_scan, resolve_vendors)
         API-->>Router: Real result
@@ -805,9 +811,9 @@ flowchart TB
     API -.OTLP.-> OtelC --> Prom --> Graf
 ```
 
-No cloud infrastructure-as-code (Terraform, Bicep, or Kubernetes manifests) exists in this
-repository yet — see [Future Enhancements](#19-future-enhancements). Today's deployment target is
-Docker Compose on a single host.
+Azure infrastructure-as-code exists (`infra/azure/main.bicep`; see `infra/azure/README.md`), with
+`.github/workflows/cd.yml` building, pushing to ACR and deploying. No Terraform or Kubernetes
+manifests exist. Local development remains Docker Compose on a single host.
 
 ### Security Architecture
 
@@ -899,7 +905,7 @@ parses — an unparseable evaluation is treated as "not grounded," never silentl
 
 ### System Prompt & Grounding
 
-The Copilot's direct-answer path is grounded in `copilot_reference.py` — a hand-authored,
+The Ray's direct-answer path is grounded in `ray_reference.py` — a hand-authored,
 continuously updated description of the platform's *actual* current capabilities. Representative
 lines, quoted directly from that file:
 
@@ -941,9 +947,9 @@ before the call reaches any backing API. Concrete entries from the actual regist
 | `get_anomaly_cluster` | `fraud_detection` only | No |
 | `get_confirmed_findings` | `report_generation` only | No |
 | `submit_finding_draft` | `retrieval`, `sql`, `knowledge_graph`, `fraud_detection` | **Yes** |
-| `import_transactions`, `run_risk_scan`, `compute_risk_scores`, `resolve_vendors`, `generate_report`, `generate_embeddings` | `copilot_actions` only | **Yes** |
+| `import_transactions`, `run_risk_scan`, `compute_risk_scores`, `resolve_vendors`, `generate_report`, `generate_embeddings` | `ray_actions` only | **Yes** |
 
-The Copilot's direct-action dispatcher (`copilot_actions`) is deliberately the *only* role
+The Ray's direct-action dispatcher (`ray_actions`) is deliberately the *only* role
 authorized for the six data-mutating actions a chat message can trigger directly — no investigation
 specialist can call `run_risk_scan` itself, only draft a finding referencing what the rule engine
 already found.
@@ -952,9 +958,9 @@ already found.
 
 Two distinct agent surfaces exist, deliberately separated by responsibility:
 
-1. **`CopilotChatService`** — a lightweight conversational layer. One router LLM call per user
+1. **`RayChatService`** — a lightweight conversational layer. One router LLM call per user
    message returns a single JSON decision among three outcomes: `"answer"` (respond directly,
-   grounded in `copilot_reference.py`), `"action"` (invoke exactly one of the six real backend
+   grounded in `ray_reference.py`), `"action"` (invoke exactly one of the six real backend
    actions above), or `"investigate"` (hand off to the full investigation graph, for a request
    that needs multi-step evidence gathering or could produce a finding requiring sign-off). If the
    model's response isn't valid JSON, the router falls back to the `"answer"` path rather than
@@ -968,7 +974,7 @@ Two distinct agent surfaces exist, deliberately separated by responsibility:
 
 ### Memory
 
-Conversational history for the Copilot is persisted per-user, per-engagement in `agent.messages`
+Conversational history for the Ray is persisted per-user, per-engagement in `agent.messages`
 (Row-Level Security scoped to `user_id`, so a teammate's conversation is never visible to another
 user). The LangGraph runtime's own state is checkpointed per run in durable Postgres —
 `AsyncPostgresSaver` in the `agent_checkpoints` schema (see [Section 3](#3-system-architecture));
@@ -1038,8 +1044,8 @@ current scale). **Cost/latency:** embedding is synchronous by default from the U
 panel's "Generate embeddings" button calls `POST .../documents/{id}/embeddings` (201) and holds
 the request open (the first call in a fresh process loads the BGE-M3 model, which can take
 minutes); an async job is available per document (`POST .../embeddings/jobs` → 202, pollable,
-with per-document history) and is what the seed script uses. **Trade-off:** no OCR support yet — image-only PDFs are not
-text-extractable.
+with per-document history) and is what the seed script uses. Images and scanned documents go through the Tesseract OCR adapter
+(`ingestion/infrastructure/ocr.py`); if OCR is unavailable the document fails loudly rather than being indexed empty.
 
 ---
 
@@ -1106,20 +1112,20 @@ extraction) → paragraph-aware chunking → chunk rows written to `ingestion.ch
 generated `tsvector` column for keyword search) → a separate, explicit embedding step
 (`POST .../documents/{id}/embeddings`) generates and stores vectors in `retrieval.chunk_embeddings`.
 Embedding is **not** automatic on upload — it is its own idempotent operation, callable by a user
-action, the Copilot, or the investigation agent.
+action, the Ray, or the investigation agent.
 
 **Online / query pipeline:** a query hits the fused hybrid endpoint by default (keyword +
 semantic legs combined with reciprocal rank fusion); either leg is callable alone when a
 caller wants it. Results are chunks with a relevance/similarity score, `document_id`, and
-character offsets, which the caller (UI, Copilot, or agent) uses to build citations back to
+character offsets, which the caller (UI, Ray, or agent) uses to build citations back to
 source text.
 
 **Advantages:** two genuinely independent retrieval legs with different failure modes (keyword
 handles exact terminology; semantic handles paraphrase); citations are exact-offset back to source
 documents, not paraphrased summaries.
 
-**Limitations:** no OCR (scanned/image-only PDFs aren't searchable), no re-ranking step, no
-fused-score weighting beyond RRF.
+**Limitations:** no re-ranking step, no fused-score weighting beyond RRF. OCR is available for
+images/scans via Tesseract (quality depends on scan quality).
 
 **Future improvements:** see [Section 19](#19-future-enhancements).
 
@@ -1268,6 +1274,42 @@ re-checked against the database on every request (see [Section 13](#13-security)
 | `GET` | `/v1/engagements/{engagement_id}/pipeline-runs/{run_id}` | One pipeline run (stage, row counts, error) |
 | `GET` | `/v1/engagements/{engagement_id}/documents/{document_id}/lineage` | A document's provenance: upload → parse → chunk → embed steps |
 
+### `apps/api` — Xero Sync (Wave 2: live sync, read-first + continuous monitoring)
+
+> Built, not yet live. The connector, OAuth2 flow, incremental sync,
+> reconciliation proof, continuous monitoring, exception queue, weekly digest
+> and scheduled jobs are implemented and tested — but no Xero developer
+> credentials exist yet and no live sync has ever run. Until the credentials
+> are created and the first live connect + sync runs, the product honestly
+> reports `live_sync: "not_wired"`. Full architecture, limits, runbook and the
+> exact Xero developer-portal steps: [`docs/xero-sync-wave2.md`](docs/xero-sync-wave2.md).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/v1/engagements/{engagement_id}/xero/connection` | Connection state (configured / connected / tenant / token health / tier / lock dates / daily budget) |
+| `POST` | `/v1/engagements/{engagement_id}/xero/connect` | Starts the OAuth2 flow (PKCE S256); 503 when unconfigured |
+| `POST` | `/v1/engagements/{engagement_id}/xero/callback` | Completes the flow (`code` + `state` + optional `tenant_id`) |
+| `POST` | `/v1/engagements/{engagement_id}/xero/disconnect` | Deletes tokens, disables jobs, keeps history |
+| `PATCH` | `/v1/engagements/{engagement_id}/xero/tier` | Sets the operator-declared tier (`unknown` / `starter` / `standard` / `premium`) |
+| `POST` | `/v1/engagements/{engagement_id}/xero/sync` | Incremental sync + monitoring pass; returns the run with its reconciliation proof |
+| `GET` | `/v1/engagements/{engagement_id}/xero/sync-runs` | Sync-run history (newest first) |
+| `GET` | `/v1/engagements/{engagement_id}/xero/sync-runs/{run_id}` | One run (404 when it belongs to another engagement) |
+| `POST` | `/v1/engagements/{engagement_id}/xero/monitoring/run` | Standalone monitoring re-scan |
+| `GET` | `/v1/engagements/{engagement_id}/xero/monitoring/queue` | Risk-ranked open exception queue with cost of waiting (ACFE benchmark) |
+| `GET` / `POST` | `/v1/engagements/{engagement_id}/xero/monitoring/digests` | Weekly digest history / generate the weekly digest (max 25 shown) |
+| `GET` | `/v1/engagements/{engagement_id}/xero/jobs` | Scheduled-job queue with retry state |
+| `POST` | `/v1/engagements/{engagement_id}/xero/jobs/run-due` | Executes the due jobs (deployment cron target) |
+| `GET` | `/v1/engagements/{engagement_id}/xero/setup` | Setup checklist: configured here vs what the operator must create in the developer portal |
+| `POST` | `/v1/xero/webhooks` | Public, HMAC-verified; enqueues a sync job only (401 on a bad signature) |
+
+Read-first only: contacts, accounts, invoices, bills, bank transactions and
+trial balance via `If-Modified-Since` + per-resource watermarks — never a full
+re-pull. The Journals endpoint is never called (premium/Advanced-tier only);
+bank reconciliation stays inside Xero; lock dates are read and surfaced.
+Every sync re-runs the Risk rule engine automatically and produces a
+reconciliation proof (counts + trial-balance debits = credits) stored with the
+run. See [`docs/xero-sync-wave2.md`](docs/xero-sync-wave2.md).
+
 ### `apps/api` — Retrieval
 
 | Method | Path | Description |
@@ -1303,6 +1345,8 @@ re-checked against the database on every request (see [Section 13](#13-security)
 | `POST` | `/v1/engagements/{engagement_id}/knowledge-graph/resolve` | Resolve vendors into Neo4j (201, idempotent) |
 | `GET` | `/v1/engagements/{engagement_id}/knowledge-graph/vendors` | List vendors with aggregate stats |
 | `GET` | `/v1/engagements/{engagement_id}/knowledge-graph/vendors/{vendor_id}` | Vendor 360° view |
+| `GET` | `/v1/engagements/{engagement_id}/knowledge-graph/graph?limit=200&types=vendor,document` | Animated graph as nodes + edges (max 200 nodes, deterministic cap; `source` is `neo4j` or `postgres-fallback`) — see [docs/engineering/KNOWLEDGE_GRAPH.md](docs/engineering/KNOWLEDGE_GRAPH.md) |
+| `GET` | `/v1/engagements/{engagement_id}/knowledge-graph/nodes/{node_type}/{node_id}/lineage` | One node's lineage chain (document → chunk → embedding → finding → report, or the equivalent chain for the other types) |
 
 ### `apps/api` — Reporting
 
@@ -1347,9 +1391,9 @@ way `apps/api` is).
 | `GET` | `/v1/engagements/{engagement_id}/agent-runs/{run_id}` | One run |
 | `GET` | `/v1/engagements/{engagement_id}/agent-runs/{run_id}/hitl-interrupts` | List a run's open human-review checkpoints |
 | `POST` | `/v1/engagements/{engagement_id}/agent-runs/{run_id}/hitl-interrupts/{interrupt_id}/resolve` | Resolve a checkpoint and resume the graph (role-gated) |
-| `POST` | `/v1/engagements/{engagement_id}/copilot/messages` | Send a chat turn (201, role-gated — a message can trigger a real action) |
-| `GET` | `/v1/engagements/{engagement_id}/copilot/messages` | List the caller's own conversation (RLS-scoped to `user_id`) |
-| `POST` | `/v1/engagements/{engagement_id}/copilot/messages/{message_id}/resolve` | Resolve a Copilot-initiated human-review checkpoint (role-gated) |
+| `POST` | `/v1/engagements/{engagement_id}/ray/messages` | Send a chat turn (201, role-gated — a message can trigger a real action) |
+| `GET` | `/v1/engagements/{engagement_id}/ray/messages` | List the caller's own conversation (RLS-scoped to `user_id`) |
+| `POST` | `/v1/engagements/{engagement_id}/ray/messages/{message_id}/resolve` | Resolve a Ray-initiated human-review checkpoint (role-gated) |
 | `GET` | `/v1/engagements/{engagement_id}/evaluation/metrics` | Aggregate run/HITL statistics — see [Section 16](#16-testing) note on what this is and isn't |
 | `POST` | `/v1/prompts` | Create a new draft prompt version for a role (201; Auditor/ComplianceManager JWT roles only — prompt versions are global-by-role, not engagement-scoped) |
 | `GET` | `/v1/prompts` | List stored prompt versions, newest first (optional `?role=<role>`) |
@@ -1366,8 +1410,8 @@ way `apps/api` is).
 The browser only ever calls same-origin BFF routes, which hold the bearer token server-side and
 proxy to the two backend services. **Note:** the standalone `agent-runs` / `hitl-interrupts` BFF
 proxy routes were removed during a cleanup pass — they had zero callers in the frontend, since the
-UI's actual human-in-the-loop resolution path goes through the Copilot's own
-`copilot/messages/{id}/resolve` endpoint instead:
+UI's actual human-in-the-loop resolution path goes through Ray's own
+`ray/messages/{id}/resolve` endpoint instead:
 
 ```
 /api/bff/engagements
@@ -1407,8 +1451,8 @@ UI's actual human-in-the-loop resolution path goes through the Copilot's own
 /api/bff/engagements/[engagementId]/prompts/[promptId]/rollback
 /api/bff/engagements/[engagementId]/guardrails/test
 /api/bff/engagements/[engagementId]/members
-/api/bff/engagements/[engagementId]/copilot/messages
-/api/bff/engagements/[engagementId]/copilot/messages/[messageId]/resolve
+/api/bff/engagements/[engagementId]/ray/messages
+/api/bff/engagements/[engagementId]/ray/messages/[messageId]/resolve
 /api/bff/session
 /api/bff/system/health
 ```
@@ -1496,6 +1540,28 @@ start/resume route. The same migration drops the old, never-written `agent.check
 
 ### Row-Level Security pattern (every engagement-scoped table)
 
+19 tables in `apps/api` carry RLS with `FORCE ROW LEVEL SECURITY`: the 18
+engagement-scoped tables (`ingestion.documents`, `ingestion.chunks`,
+`ingestion.pipeline_runs`, `retrieval.chunk_embeddings`,
+`retrieval.embedding_jobs`, `risk.transactions`, `risk.anomalies`,
+`risk.risk_scores`, `risk.data_quality_reports`, `reporting.findings`,
+`reporting.finding_evidence`, `reporting.reports`, `reporting.report_findings`,
+`investigations.investigations`, `investigations.investigation_items`,
+`kg.entity_candidates`, `kg.entity_resolution_map`, `audit_trail.events`) plus
+`identity.engagement_members` (self-only `SELECT`, not engagement-scoped).
+`identity.users`, `identity.tenants` and `identity.engagements` have **no** RLS:
+they hold no engagement-scoped rows, the app role holds only `SELECT` (and
+`SELECT, INSERT` on `users` for JIT provisioning) on them, and engagement
+access is gated by the membership rows themselves. The agent service adds 4
+more engagement-scoped RLS tables (`agent.runs`, `agent.hitl_interrupts`,
+`agent.messages`, `agent.eval_runs`) plus `agent.prompt_versions` (`USING
+(true)`, global-by-role — see its migration). `agent_checkpoints` has no RLS by
+an explicit, documented decision: its tables are created lazily at runtime by
+the LangGraph checkpointer library, so no migration-time policy can target
+them; isolation there is by unguessable `thread_id` (the run UUID) plus the
+membership re-check on every start/resume route — see
+`docs/engineering/CHECKPOINT_RLS_DECISION.md`.
+
 ```sql
 CREATE POLICY {table}_engagement_member_only ON {schema}.{table}
 FOR SELECT
@@ -1578,8 +1644,8 @@ application identity cannot rewrite audit history — only append to it.
 Injection (parameterized queries throughout, no string-built SQL), broken access control
 (two-layer RBAC + RLS above), sensitive data exposure (tokens never reach the client), security
 misconfiguration (least-privilege DB role, `FORCE ROW LEVEL SECURITY` on identity tables).
-**Not yet addressed:** rate limiting / brute-force protection, dependency vulnerability scanning
-in CI, a formal security review — see [Future Enhancements](#19-future-enhancements).
+**Since addressed:** rate limiting (Redis-backed) and dependency vulnerability scanning in CI
+(`pip-audit` / `npm audit`), with Dependabot proposing fixes. **Not yet addressed:** a formal security review — see [Future Enhancements](#19-future-enhancements).
 
 ---
 
@@ -1590,7 +1656,7 @@ in CI, a formal security review — see [Future Enhancements](#19-future-enhance
 - **Thread-pooled ML inference:** embedding generation (`sentence-transformers`) is CPU-bound and
   offloaded via `anyio.to_thread.run_sync` so it doesn't block the event loop for other requests.
 - **Idempotent, re-runnable operations:** embedding generation and risk scoring both use
-  `ON CONFLICT DO NOTHING` upserts, so re-triggering them (by a retry, the Copilot, or the agent)
+  `ON CONFLICT DO NOTHING` upserts, so re-triggering them (by a retry, the Ray, or the agent)
   is safe and cheap rather than duplicating work.
 - **Vector search tuning:** `SET LOCAL hnsw.ef_search = 40` trades a small amount of recall for
   interactive-search latency on every semantic query.
@@ -1620,7 +1686,7 @@ make reset-dev      # Wipe local data volumes and start clean
 Prerequisites: Docker running, Node.js 20+ with npm, Python 3.12. No OpenAI/API key is
 needed for the core flow — embeddings are local BGE-M3 and the rule engine + ML ensemble
 run in-process. An `AGENT_LLM_API_KEY` (shell or gitignored root `.env`) is only needed
-for AI Copilot and investigation-agent LLM calls; without it those return a clear typed
+for Ray and investigation-agent LLM calls; without it those return a clear typed
 error and everything else still works.
 
 ```bash
@@ -1633,7 +1699,7 @@ make dev          # Postgres + Neo4j + migrations + API + agent-orchestrator, th
 `make dev` also seeds the demo engagement and personas. Sign in at
 http://localhost:3000/login as `dev-auditor@example.dev` with the demo password printed
 by the seed step (`AuditMind!Demo2026` — a published demo credential, not a secret).
-Then load the real sample dataset — 18 documents and 169 transactions with planted
+Then load the real sample dataset — 18 documents and 170 transactions with planted
 fraud scenarios — through the API (requires the frontend running, for dev-auth JWKS):
 
 ```bash
@@ -1656,7 +1722,7 @@ weights, so allow several minutes on a cold start; later calls are fast.
 | `migrate` | `apps/api` Dockerfile | — | One-shot: `alembic upgrade head` before `api` starts |
 | `agent-migrate` | `services/agent-orchestrator` Dockerfile | — | One-shot: runs after `migrate` (FKs into `identity.*`) |
 | `api` | `apps/api` Dockerfile | `8000` | FastAPI backend |
-| `agent-orchestrator` | `services/agent-orchestrator` Dockerfile | `8001` | LangGraph runtime + Copilot |
+| `agent-orchestrator` | `services/agent-orchestrator` Dockerfile | `8001` | LangGraph runtime + Ray |
 | `otel-collector` | `otel/opentelemetry-collector-contrib` | `4317`/`4318` | Trace/metric fan-out |
 | `prometheus` | `prom/prometheus` | `9090` | Metrics store (remote-write) |
 | `grafana` | `grafana/grafana` | `3001` | Dashboards |
@@ -1667,9 +1733,11 @@ CPU-only (no CUDA) — `apps/api`'s build stage additionally installs `build-ess
 
 ### Production deployment
 
-**Not yet built.** There is no Terraform, Bicep, or Kubernetes manifest in this repository, and no
-CI job pushes an image to a registry — the `build-image` CI job builds the Docker image as a
-correctness check only. Today's deployment target is Docker Compose on a single host. See
+**Defined, not yet proven in this repository.** `infra/azure/main.bicep` provisions the stack on
+Azure (Container Apps, ACR, Key Vault, PostgreSQL, Redis) and `.github/workflows/cd.yml` builds,
+pushes and deploys it; it needs real Azure credentials and a one-time human bootstrap
+(`infra/azure/README.md`). No Terraform or Kubernetes manifests exist. The `build-image` CI job
+builds the Docker image as a correctness check only. Local/CI target is Docker Compose. See
 [Future Enhancements](#19-future-enhancements).
 
 ### Environment variables required for any deployment
@@ -1685,11 +1753,31 @@ Neo4j (`AUDITMIND_NEO4J_*`), the LiteLLM config path and default model
 
 | Suite | Test functions | Status (verified by actually running the suite) |
 |---|---|---|
-| `apps/api` unit tests | 221 | ✅ passing (`make test-unit`) — includes the end-to-end smoke test (`test_smoke_main_flow.py`: upload → scan → finding → report on the real sample dataset) |
-| `apps/api` integration tests | — | Require a live Postgres + Neo4j (via `docker compose`); skipped automatically without one |
-| `services/agent-orchestrator` unit tests | 182 | ✅ passing (`make agent-test-unit`) — includes the checkpointer wiring tests |
-| `services/agent-orchestrator` integration tests | — | Require a live Postgres (and `apps/api`'s identity migration applied first, for FK constraints); the checkpointer restart-proof test additionally needs `AGENT_TEST_CHECKPOINTER_DSN` |
-| `apps/web` | 16 | ✅ passing (Vitest: 6 nav tests + 10 engineering-helper tests) + `tsc --noEmit`, `next lint`, `next build` all clean |
+| `apps/api` unit tests | 1126 passed, 1 skipped | ✅ passing (`make test-unit`) — includes the end-to-end smoke test (`test_smoke_main_flow.py`: upload → scan → finding → report on the real sample dataset) and 15 knowledge-graph tests (`test_knowledge_graph_graph.py`: shape, risk derivation, empty engagement, type filter, deterministic cap, Neo4j-down fallback, cache, lineage, 400/404). The 2 skips are pre-existing: the tesseract binary is not installed in this environment |
+| `apps/api` integration tests | 132 | Require a live Postgres + Neo4j (via `docker compose`); skipped automatically without one |
+| `services/agent-orchestrator` unit tests | 493 | ✅ passing (`make agent-test-unit`) — includes the checkpointer wiring tests |
+| `services/agent-orchestrator` integration tests | 11 | Require a live Postgres (and `apps/api`'s identity migration applied first, for FK constraints); the checkpointer restart-proof test additionally needs `AGENT_TEST_CHECKPOINTER_DSN` |
+| `apps/web` | 192 | ✅ passing (Vitest: nav + workspace + catalog + query/notebook + charts + governance + component + virtualization + ETL-helper + knowledge-graph layout + AI-tools + Wave 3 panels tests) + `tsc --noEmit`, `next lint`, `next build` all clean |
+
+**Read the headline number correctly:** the 1811 in the badge is unit tests only, as verified
+by `make check-all` on 2026-12-12 (1126 `apps/api` + 493 agent-orchestrator + 192 web;
+the phase-by-phase notes below were written at 506 + 262 + 100 and are historical; counts are as collected by pytest/Vitest —
+parametrization expands a few `def test_` functions). Phase 7 added 36 new test
+functions (16 ETL, 12 analytics/ML, 8 agentic) plus 3 web ETL-helper tests. The
+animated knowledge graph added 15 API tests and 8 web layout tests. Phase 1
+Wave 1 (ingestion hardening + CSV/Excel import + Xero/MYOB connectors) added
+65 API tests (24 extraction, 2 EEA, 3 ingestion-service extraction, 4 parser
+precedence, 11 file import, 3 file-import router, 14 connectors, 4 connector
+router). Phase 1 Wave 2 (AI tools first — reranker + retrieval traces, guarded
+LLM client, citation verifier, standing evaluation, per-engagement AI config,
+provenance, report eval section) added 27 API tests, 37 agent tests and 9 web
+tests. Power Plan Wave 2 (live Xero sync read-first + continuous monitoring)
+added 64 API tests (18 domain, 12 client, 20 service, 14 router) and 2 web
+tests; the API suite now stands at 608 passed, 2 skipped, and the web suite
+at 121 passed. Phase 1 Wave 3 (rules with measured precision, ML explanations + feedback
+loop, knowledge-graph tests, reports blocked until signed, hash-chained audit trail,
+AU hosting readiness) added 67 API tests, 6 agent tests and 7 web tests.
+Integration tests need Docker/Postgres and are not counted in the badge.
 
 ```bash
 # apps/api
@@ -1716,6 +1804,50 @@ tests), and no coverage-percentage reporting is configured for either Python ser
 of what a broader test suite would otherwise need to catch, but they are not a replacement
 for behavioral test coverage on the frontend.
 
+### Phase 7 — the final product build (Spark SQL ETL, gold marts, experiments, serving, kill-switch, agent traces)
+
+- **Data engineering — Spark SQL ETL** (`apps/api/.../etl`, SQL in `apps/api/src/auditmind_api/etl/sql/`):
+  pipeline definitions (bronze → silver → gold medallion, Delta Lake style), cron
+  schedules with next-run, retry/backoff, per-stage data-quality checks, lineage edges
+  into the catalog, run history with durations, and idempotent re-runs. The example
+  pipeline `auditmind-medallion` runs the engagement's own documents → chunks →
+  transactions → findings through four stored Spark SQL files, visible verbatim via
+  `GET /etl/pipelines/{id}/sql/{stage_name}` and in the Pipelines panel's ETL tab.
+  **Engine honesty:** if PySpark is installed the runner uses local mode
+  (`pyspark-local`); otherwise it executes the *same* SQL text against in-memory
+  SQLite seeded from the engagement's projected bronze rows (`sqlite-compat`) —
+  the engine is recorded on every run and exposed via `GET /etl/engine`. No live
+  Spark cluster exists in this environment and none is claimed. Design doc:
+  [docs/engineering/ETL_SPARK.md](docs/engineering/ETL_SPARK.md).
+- **Analytics** — `GET /analytics/gold-marts` computes the same gold aggregates live
+  (findings by severity, risk by vendor, monthly trends, top findings) for the
+  Dashboards panel's gold-mart section.
+- **ML/AI** — MLflow-style experiment runs (`risk.experiments`: params/metrics, logging
+  after completion rejected), serving endpoints (`risk.model_endpoints`: active needs a
+  deployment URL, archived versions cannot be served, active endpoints cannot be
+  deleted), a Playground that scores caller-supplied signals through the real ensemble
+  combiner, and explainable risk scores (per-model contributions, default weights
+  0.40 rule engine / 0.30 isolation forest / 0.15 HDBSCAN cohort / 0.15 graph
+  centrality). All in the Models panel (Experiments / Serving / Playground tabs).
+- **Governance + security** — finding dispositions are now four-eyes (the author cannot
+  confirm their own draft), alongside the pre-existing report four-eyes, access reviews,
+  RLS, append-only audit trail, Ray PII redaction, and graph guardrails. New:
+  an Admin-only kill-switch (`POST /v1/admin/kill-switch`, Governance panel tab) that
+  halts new agent runs, resumes, Ray turns, and LLM calls — it does **not**
+  force-kill a graph execution already mid-flight. Open gaps, honestly listed:
+  [docs/engineering/GOVERNANCE_GAPS.md](docs/engineering/GOVERNANCE_GAPS.md).
+- **Agentic AI at scale** — the 10 LangGraph roles are now explicit definitions
+  (`GET /v1/agent-roles`) with per-role versioned prompts; every run persists a step
+  trace (`agent.run_steps`: one row per graph node, duration, output keys only —
+  values stay in the LangGraph checkpoint), viewable in the Monitoring panel's agent-runs
+  section. Design doc: [docs/engineering/AGENTIC_AI.md](docs/engineering/AGENTIC_AI.md).
+
+**Still not done / honest limits:** Docker is not installed in this environment, so
+`make dev`, live migrations on real Postgres, live LLM calls, live Neo4j, a live Spark
+cluster, and any Azure deployment were **not** run here — the unit suites above were.
+The ETL engine is `sqlite-compat` unless PySpark is installed. The two walkthrough
+videos are not in the repo (binary, pending a GitHub upload with the correct password).
+
 ---
 
 ## 17. Architecture Decisions
@@ -1741,8 +1873,8 @@ for behavioral test coverage on the frontend.
 ## 18. Challenges & Solutions
 
 - **Keeping the AI honest about what it's actually built.** Early on, an LLM asked "what can you
-  do?" will describe designed-but-unbuilt features as if they exist. **Solution:** the Copilot's
-  direct-answer path is grounded in `copilot_reference.py`, a hand-authored, continuously updated
+  do?" will describe designed-but-unbuilt features as if they exist. **Solution:** Ray's
+  direct-answer path is grounded in `ray_reference.py`, a hand-authored, continuously updated
   description of the platform's *actual* current capabilities — not its design documents.
 - **Engagement isolation must survive an application bug.** Filtering by `engagement_id` in
   application code is one missed `WHERE` clause away from a cross-tenant data leak. **Solution:**
@@ -1777,7 +1909,9 @@ for behavioral test coverage on the frontend.
 
 In rough priority order:
 
-> **Recently shipped (no longer future):** durable agent checkpoints (`AsyncPostgresSaver`,
+> **Recently shipped (no longer future):** Azure Bicep IaC + CD workflow; Key Vault secret store;
+> Redis rate limiting; `pip-audit`/`npm audit` in CI + Dependabot; Tesseract OCR; persisted usage
+> ledger with budget guard; Testing Library component tests; durable agent checkpoints (`AsyncPostgresSaver`,
 > `agent_checkpoints` schema); fused hybrid search (`GET /search/hybrid`, reciprocal rank
 > fusion, k=60 — the default in the UI, the BFF, and the agent's retrieval tool); async
 > embedding jobs per document (`POST .../embeddings/jobs` → 202, pollable, with per-document
@@ -1792,27 +1926,22 @@ In rough priority order:
    accumulates.
 3. **Multi-document embedding queue.** Embedding jobs exist per document (one background job per
    document, no queue); a queue across documents with retries/backoff is still deferred.
-4. **Rate limiting and dependency scanning.** Neither exists today; both are prerequisites before
-   any external-facing deployment.
-5. **Secrets manager integration** (Azure Key Vault or equivalent), replacing plain environment
-   variables for credentials.
-6. **Cloud deployment target.** No Terraform/Bicep/Kubernetes manifests exist yet; committing to
-   one (most likely Azure Container Apps, given the Entra ID integration already in place) is
-   deferred until the architecture has proven itself further in this local-first form.
-7. **Frontend test coverage.** Vitest unit tests exist (`tests/`, 6 nav + 10 engineering-helper
-   tests); component (Testing Library) tests do not yet.
+4. **Prove the Azure deployment end to end.** Bicep + CD exist (see *Recently shipped* below) but
+   have not been run against a live subscription from this repo; a first real deploy, a smoke
+   test, and a rollback drill are the remaining work. Also: a formal security review.
+5. **Browser end-to-end tests.** Vitest unit and component (Testing Library) tests exist (192 tests);
+   there are no Playwright-style end-to-end tests against the running stack.
 8. **A live `sql` evidence specialist.** The graph node and its prompt already exist
    ("select a parameterized query template and bind its parameters, never author raw SQL") but no
    backing endpoint executes such a template yet.
-9. **Usage-ledger persistence.** The LLM usage/cost-latency ledger (`llm_usage.py`) is an
-   in-memory aggregate with no table, no endpoint, and no budget alerts; it is not yet wired
-   into the production Copilot path.
+9. **Budget alerting.** The usage ledger is persisted (`agent.llm_usage`) with a budget guard and
+   a usage endpoint; proactive alerts to a human when a budget nears its limit are not built.
 10. **Prompt/eval write UI.** The prompt-version (create/promote/rollback) and eval-run
     endpoints exist, and BFF routes proxy them, but the web pages are read-only for those —
     there is no UI to create a prompt version, promote/roll one back, or start an eval run.
 11. **Neo4j tenancy.** Vendor-graph isolation is application-enforced, not RLS (Neo4j has no
     RLS); cross-engagement leakage is a code concern, tested in integration tests.
-12. **OCR.** Image-only / scanned PDFs are not text-extractable and are not searchable.
+12. **OCR quality tuning.** OCR exists (Tesseract); per-language models and layout-aware table extraction do not.
 13. **Multi-agent / GraphRAG exploration** for cross-document reasoning that goes beyond
     single-hop vendor entity resolution.
 
@@ -1864,3 +1993,87 @@ accounting literature (Nigrini) underpinning the leading-digit anomaly test in
 <div align="center">
   <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=150&section=footer&animation=fadeIn" width="100%"/>
 </div>
+
+### `apps/api` — PBC Client Portal with AI Prescreen (Wave 3)
+
+> Built, not yet live. Structured evidence requests, magic-link client
+> access (no login, no account, free client seats), upload with an AI
+> prescreen on arrival, per-request comments, reminder scheduling, live
+> completeness, roll-forward templates, and accepted uploads feeding the RAG
+> corpus are implemented and tested — but no live upload has ever run
+> against a real engagement, the prescreen currently runs its deterministic
+> heuristic (no LLM gateway is configured, and every result says
+> `llm_used: false`), no mail service is wired for reminders or inbound
+> email, and the migration has not yet run on live Postgres. Until those
+> run, the setup endpoint honestly reports them as not configured. Full
+> architecture, wiring steps and live proof list:
+> [`docs/pbc-portal-wave3.md`](docs/pbc-portal-wave3.md).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/v1/engagements/{engagement_id}/pbc/setup` | Setup checklist (inbound email, prescreen mode, ingestion, mail) |
+| `GET` / `POST` | `/v1/engagements/{engagement_id}/pbc/requests` | List / create evidence requests |
+| `GET` | `/v1/engagements/{engagement_id}/pbc/requests/{request_id}` | One request (with `effective_status`) |
+| `POST` | `.../requests/{request_id}/waive` | Waive (not after receipt) |
+| `GET` | `/v1/engagements/{engagement_id}/pbc/completeness` | Live completeness (received / outstanding / overdue / waived) |
+| `POST` | `.../requests/{request_id}/upload` | Multipart upload + prescreen on arrival |
+| `GET` | `.../requests/{request_id}/uploads` | Versions (`?include_superseded=true`) |
+| `GET` | `/v1/engagements/{engagement_id}/pbc/prescreens/review-queue` | Human review queue |
+| `POST` | `.../prescreens/{prescreen_id}/accept` | Human accept → ingest into RAG corpus, request received |
+| `POST` | `.../prescreens/{prescreen_id}/reject` | Human reject (reason recorded) |
+| `GET` / `POST` | `.../requests/{request_id}/comments` | Comment thread |
+| `GET` / `POST` | `/v1/engagements/{engagement_id}/pbc/templates` | List / save a period as a template |
+| `POST` | `.../templates/{template_id}/roll-forward` | Copy a template into a new period as drafts |
+| `GET` / `POST` | `/v1/engagements/{engagement_id}/pbc/magic-links` | List / create (token returned once, hash stored only) |
+| `POST` | `.../magic-links/{link_id}/revoke` | Revoke |
+| `GET` | `/v1/engagements/{engagement_id}/pbc/reminders` | Scheduled reminders |
+| `POST` | `.../requests/{request_id}/reminders` | Schedule a reminder |
+| `POST` | `/v1/engagements/{engagement_id}/pbc/reminders/run-due` | Run due reminders (never marked sent without mail) |
+| `GET` | `/v1/pbc/portal/{token}/requests` | The client's own items only (magic link, no login) |
+| `GET` | `/v1/pbc/portal/{token}/completeness` | The client's completeness |
+| `GET` / `POST` | `/v1/pbc/portal/{token}/requests/{request_id}/comments` | Client comment thread |
+| `GET` | `/v1/pbc/portal/{token}/requests/{request_id}/uploads` | All versions of the client's uploads |
+| `POST` | `/v1/pbc/portal/{token}/requests/{request_id}/upload` | Client multipart upload + prescreen |
+| `POST` | `/v1/pbc/inbound-email` | Public, HMAC-verified email-forward hook (401 on a bad signature) |
+
+A client sees only the requests assigned to their own email — enforced in
+the service, the routes, and the database (RLS policy on the magic-link
+token hash). A prescreen below the 0.70 confidence threshold, or with any
+verdict other than a confident match, is never auto-accepted. File versions
+are preserved: v2 replaces v1 as current, v1 stays retrievable.
+
+### `apps/api` — Trust Pack (Wave 4: SOC 2, model cards, eval reports)
+
+> Built, not yet live. The SOC 2 readiness checklist (18 controls mapped
+> to CC6/CC7/CC8, Processing Integrity and Confidentiality, with the Type II
+> observation clock honestly at "not started" — 3–12 months, cannot be
+> compressed), per-model cards generated from registry + eval data (INDEX
+> pricing labelled), published quarterly eval reports from real standing
+> runs, the sub-processor list with residency statements, the Privacy Act
+> automated-decision disclosure (APP 1.7–1.9, effective 10 Dec 2026) and
+> the ISA 240 / ASA 240 reliance note (effective for periods beginning
+> on/after 15 Dec 2026) are implemented and tested — but the migration has
+> not yet run on live Postgres, no eval report has been published from a
+> live standing run, and no SOC 2 report exists to fulfil a request with
+> (fulfilment is refused while none does). The Trust Centre (`/trust-centre`)
+> shows all of it. Full architecture, honesty rules and live proof list:
+> [`docs/trust-pack-wave4.md`](docs/trust-pack-wave4.md).
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/v1/trust/soc2-checklist` | Checklist + Type II clock |
+| `PATCH` | `/v1/trust/soc2-checklist/{control_id}` | Admin-only status change |
+| `GET` | `/v1/trust/sub-processors` | Sub-processors + isolation statement |
+| `GET` | `/v1/trust/model-cards` | Generated cards, INDEX pricing labelled |
+| `GET` | `/v1/trust/disclosures/automated-decisions` | Privacy Act APP 1.7–1.9 disclosure |
+| `GET` | `/v1/trust/disclosures/reliance-note` | ISA 240 / ASA 240 reliance note |
+| `GET` / `POST` | `/v1/trust/report-requests` | Admin list / record a request (201) |
+| `PATCH` | `/v1/trust/report-requests/{request_id}` | Admin status change (fulfilment refused) |
+| `GET` / `POST` | `/v1/engagements/{id}/trust/eval-reports` | List / publish (201) |
+| `GET` | `/v1/engagements/{id}/trust/eval-reports/{report_id}` | One published report |
+| `GET` | `/v1/engagements/{id}/trust/disclosure` | Per-engagement disclosure |
+
+An eval report publishes only measured numbers: with no champion-mode
+standing runs the publish call refuses rather than publishing an empty
+report, and a model with no measured eval run reports no scores on its
+card. A revised ISA 500 is never cited as current — it does not exist yet.

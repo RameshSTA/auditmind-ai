@@ -5,13 +5,13 @@ no database, no Docker, and no LLM key: it drives the *real* application service
 (``IngestionService``, ``RiskService``, ``ReportingService``) and the *real* pure
 functions underneath them (text parsing, chunking, the forensic rule engine, the ML
 ensemble, Markdown rendering, PDF export) against the *real* checked-in sample dataset
-(``sample-data/``) — the same 18 documents and 169 transactions ``make seed-sample``
+(``sample-data/``) — the same 18 documents and 170 transactions ``make seed-sample``
 loads through the API. Only the persistence ports are fakes (in-memory dicts), because
 there is no Postgres here; every decision the product makes is made by production code.
 
 What it asserts, in the user's own terms:
   1. Uploading the Meridian invoice finds its text chunked and stored (evidence exists).
-  2. Importing all 169 sample transactions succeeds, and the scan flags the planted
+  2. Importing all 170 sample transactions succeeds, and the scan flags the planted
      Meridian duplicate payment (INV-10456 / INV-10461, $2,321.70, 3 days apart) plus
      the round-dollar / just-under-$10,000 cluster — i.e. the fraud the dataset plants
      is actually caught, not just "some anomalies".
@@ -35,6 +35,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from auditmind_api.ingestion.application.services import IngestionService
 from auditmind_api.ingestion.domain.entities import (
     Chunk,
@@ -42,6 +44,7 @@ from auditmind_api.ingestion.domain.entities import (
     DocumentStatus,
 )
 from auditmind_api.ingestion.infrastructure.parsers import default_parser_router
+from auditmind_api.reporting.application.exceptions import UnsignedFindingsBlockReportError
 from auditmind_api.reporting.application.services import ReportingService
 from auditmind_api.reporting.domain.entities import (
     Finding,
@@ -181,6 +184,12 @@ class FakeRiskScoreRepository:
 
     async def list_for_engagement(self, engagement_id: str) -> list[RiskScore]:
         return [s for s in self.scores.values() if s.engagement_id == engagement_id]
+
+    async def get(self, score_id: str) -> RiskScore | None:
+        for s in self.scores.values():
+            if s.id == score_id:
+                return s
+        return None
 
 
 class NoGraphCentralitySource:
@@ -376,28 +385,26 @@ async def test_main_flow_upload_scan_finding_report() -> None:
     # Evidence lookup must resolve the chunk to this engagement for citations.
     chunk_lookup.engagement_by_chunk.update({c.id: ENGAGEMENT_ID for c in chunks})
 
-    # 2. Import + scan — all 169 sample transactions, every one checked (not a sample).
+    # 2. Import + scan — all 170 sample transactions, every one checked (not a sample).
     imported = await risk.import_transactions(
         engagement_id=ENGAGEMENT_ID,
         records=_sample_transaction_records(),
         created_by=USER_ID,
     )
-    assert len(imported) == 169
+    assert len(imported) == 170
     anomalies = await risk.scan_for_anomalies(engagement_id=ENGAGEMENT_ID)
     assert len(anomalies) >= 2
     by_type = {a.anomaly_type for a in anomalies}
     assert AnomalyType.DUPLICATE_PAYMENT in by_type
     assert AnomalyType.THRESHOLD_STRUCTURING in by_type or AnomalyType.ROUND_DOLLAR in by_type
-    duplicate = next(
-        a for a in anomalies if a.anomaly_type == AnomalyType.DUPLICATE_PAYMENT
-    )
+    duplicate = next(a for a in anomalies if a.anomaly_type == AnomalyType.DUPLICATE_PAYMENT)
     assert duplicate.details["amount"] == "2321.7"
     assert duplicate.details["days_apart"] == 3
     assert duplicate.severity in (AnomalySeverity.MEDIUM, AnomalySeverity.HIGH)
 
     # 3. Risk scoring — every transaction scored, with no knowledge graph available.
     scores = await risk.compute_risk_scores(engagement_id=ENGAGEMENT_ID)
-    assert len(scores) == 169
+    assert len(scores) == 170
     duplicate_score = next(s for s in scores if s.subject_id == duplicate.transaction_id)
     assert duplicate_score.score > 0
 
@@ -418,21 +425,30 @@ async def test_main_flow_upload_scan_finding_report() -> None:
         chunk_id=chunks[0].id,
         citation_text=chunks[0].text[:280],
     )
-    # A draft must NOT reach a report: generating now yields an empty report.
-    empty_report = await reporting.generate_report(
-        engagement_id=ENGAGEMENT_ID, generated_by=USER_ID
-    )
-    assert empty_report.finding_ids == ()
-    confirmed = await reporting.confirm_finding(finding_id=finding.id, reviewed_by=USER_ID)
+    # A draft must NOT reach a report: generating now is blocked with a 409
+    # naming the unsigned finding, rather than silently producing an empty
+    # report that hides the item still awaiting a decision.
+    with pytest.raises(UnsignedFindingsBlockReportError) as blocked:
+        await reporting.generate_report(engagement_id=ENGAGEMENT_ID, generated_by=USER_ID)
+    assert blocked.value.unsigned_findings == [
+        {
+            "id": finding.id,
+            "title": "Duplicate payment — Meridian Logistics INV-10461",
+            "severity": "high",
+            "status": "draft",
+        }
+    ]
+    # Four-eyes: the finding's author cannot confirm it — a second reviewer must.
+    confirmed = await reporting.confirm_finding(finding_id=finding.id, reviewed_by="dev-reviewer")
     assert confirmed.status == FindingStatus.CONFIRMED
 
     # 5. Report — the confirmed finding is in it, and it downloads as a real PDF.
-    report = await reporting.generate_report(
-        engagement_id=ENGAGEMENT_ID, generated_by=USER_ID
-    )
+    report = await reporting.generate_report(engagement_id=ENGAGEMENT_ID, generated_by=USER_ID)
     assert report.finding_ids == (finding.id,)
     assert "Duplicate payment" in report.body_markdown
     assert "INV-10461" in report.body_markdown
+    assert "## Limitations" in report.body_markdown
+    assert "Confirmed by dev-reviewer on" in report.body_markdown
     pdf_bytes = await reporting.get_or_export_report_pdf(report.id)
     assert pdf_bytes.startswith(b"%PDF")
     assert len(pdf_bytes) > 1000

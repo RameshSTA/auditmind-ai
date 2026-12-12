@@ -9,9 +9,12 @@ from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from auditmind_api.risk.application.rules import (
+    EmployeeRecord,
     detect_benford_deviation,
     detect_duplicate_payments,
+    detect_split_payments,
     detect_threshold_and_round_dollar,
+    detect_vendor_employee_matches,
 )
 from auditmind_api.risk.domain.entities import AnomalySeverity, AnomalyType, Transaction
 
@@ -201,3 +204,134 @@ def test_leading_digit_distribution_helper_matches_expected_benford_shape() -> N
         expected = math.log10(1 + 1 / digit)
         observed = counts.get(digit, 0) / len(leading_digits)
         assert abs(observed - expected) < 0.01
+
+
+def _make_transaction_with_payload(
+    *, amount: str, transaction_date: date, payload: dict[str, object]
+) -> Transaction:
+    return Transaction(
+        id=str(uuid.uuid4()),
+        engagement_id="eng-1",
+        source_system="test",
+        amount=Decimal(amount),
+        currency="USD",
+        transaction_date=transaction_date,
+        raw_payload=payload,
+        created_by="user-1",
+        created_at=datetime.now(UTC),
+    )
+
+
+def test_split_payment_flags_window_closing_transaction() -> None:
+    first = _make_transaction_with_payload(
+        amount="6000.00",
+        transaction_date=date(2026, 1, 2),
+        payload={"vendor_name": "Acme Corp"},
+    )
+    second = _make_transaction_with_payload(
+        amount="5000.00",
+        transaction_date=date(2026, 1, 6),
+        payload={"vendor_name": "Acme Corp"},
+    )
+
+    candidates = detect_split_payments([first, second])
+
+    assert len(candidates) == 1
+    assert candidates[0].anomaly_type == AnomalyType.SPLIT_PAYMENT
+    assert candidates[0].transaction_id == second.id
+    assert candidates[0].details["window_total"] == "11000.00"
+    assert candidates[0].details["window_transaction_ids"] == [first.id, second.id]
+
+
+def test_split_payment_not_flagged_when_window_total_below_threshold() -> None:
+    transactions = [
+        _make_transaction_with_payload(
+            amount="4000.00",
+            transaction_date=date(2026, 1, 2),
+            payload={"vendor_name": "Acme Corp"},
+        ),
+        _make_transaction_with_payload(
+            amount="4000.00",
+            transaction_date=date(2026, 1, 6),
+            payload={"vendor_name": "Acme Corp"},
+        ),
+    ]
+
+    assert detect_split_payments(transactions) == []
+
+
+def test_split_payment_not_flagged_outside_window() -> None:
+    transactions = [
+        _make_transaction_with_payload(
+            amount="6000.00",
+            transaction_date=date(2026, 1, 2),
+            payload={"vendor_name": "Acme Corp"},
+        ),
+        _make_transaction_with_payload(
+            amount="6000.00",
+            transaction_date=date(2026, 1, 20),
+            payload={"vendor_name": "Acme Corp"},
+        ),
+    ]
+
+    assert detect_split_payments(transactions) == []
+
+
+def test_split_payment_does_not_double_count_structuring_band_payments() -> None:
+    """A $9,700 payment is already flagged by the structuring rule; the split rule must
+    not also flag the pair it forms with a small payment — one flag per signal."""
+    transactions = [
+        _make_transaction_with_payload(
+            amount="9700.00",
+            transaction_date=date(2026, 1, 2),
+            payload={"vendor_name": "Acme Corp"},
+        ),
+        _make_transaction_with_payload(
+            amount="500.00",
+            transaction_date=date(2026, 1, 3),
+            payload={"vendor_name": "Acme Corp"},
+        ),
+    ]
+
+    assert detect_split_payments(transactions) == []
+
+
+def test_vendor_employee_match_flags_shared_bank_account() -> None:
+    transaction = _make_transaction_with_payload(
+        amount="12480.00",
+        transaction_date=date(2026, 1, 5),
+        payload={"vendor_name": "Keystone", "bank_account": "AU-062-001-48392017"},
+    )
+    roster = [EmployeeRecord(name="J. Alvarez", bank_account="au-062-001-48392017")]
+
+    candidates = detect_vendor_employee_matches([transaction], roster)
+
+    assert len(candidates) == 1
+    assert candidates[0].anomaly_type == AnomalyType.VENDOR_EMPLOYEE_MATCH
+    assert candidates[0].severity == AnomalySeverity.HIGH
+    assert candidates[0].details["employee_names"] == ["J. Alvarez"]
+    # Only the last four characters of the account are stored — never the full number.
+    assert candidates[0].details["bank_account_last4"] == "2017"
+    assert "48392017" not in str(candidates[0].details)
+
+
+def test_vendor_employee_match_returns_nothing_without_roster() -> None:
+    transaction = _make_transaction_with_payload(
+        amount="12480.00",
+        transaction_date=date(2026, 1, 5),
+        payload={"vendor_name": "Keystone", "bank_account": "AU-062-001-48392017"},
+    )
+
+    assert detect_vendor_employee_matches([transaction], []) == []
+
+
+def test_vendor_employee_match_ignores_name_only_match() -> None:
+    """A vendor named after an employee is not a finding — only a shared bank account is."""
+    transaction = _make_transaction_with_payload(
+        amount="500.00",
+        transaction_date=date(2026, 1, 5),
+        payload={"vendor_name": "J. Alvarez", "bank_account": "AU-062-001-99999999"},
+    )
+    roster = [EmployeeRecord(name="J. Alvarez", bank_account="AU-062-001-48392017")]
+
+    assert detect_vendor_employee_matches([transaction], roster) == []

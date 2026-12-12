@@ -1,5 +1,5 @@
 /**
- * Google AI footer — "Follow us" row, link columns, and a bottom wordmark bar.
+ * Evidline footer — "Follow us" row, link columns, and a bottom wordmark bar.
  * Only LinkedIn and GitHub link to Ramesh's real profiles; X / YouTube / Instagram
  * are shown as plain text, not fake links to accounts that don't exist.
  */
@@ -20,7 +20,7 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
       { label: "Evidence search", href: "/engagements" },
       { label: "Risk & fraud detection", href: "/engagements" },
       { label: "Knowledge graph", href: "/engagements" },
-      { label: "AI Copilot", href: "/engagements" },
+      { label: "Ray", href: "/engagements" },
     ],
   },
   {
@@ -51,9 +51,17 @@ const COLUMNS: { heading: string; links: { label: string; href: string }[] }[] =
     ],
   },
   {
+    heading: "Legal",
+    links: [
+      { label: "Privacy Notice", href: "/privacy" },
+      { label: "Terms of Use", href: "/terms" },
+      { label: "Trust Centre", href: "/trust-centre" },
+    ],
+  },
+  {
     heading: "About",
     links: [
-      { label: "AuditMind AI", href: "/" },
+      { label: "Evidline", href: "/" },
       { label: "Sign in", href: "/login" },
       { label: "Create account", href: "/login?intent=create" },
       { label: "Built by Ramesh Shrestha", href: "https://github.com/RameshSTA" },
@@ -86,7 +94,7 @@ export function Footer() {
           )}
         </div>
 
-        <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-5">
+        <div className="mt-10 grid grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-6">
           {COLUMNS.map((col) => (
             <div key={col.heading}>
               <p className="text-sm font-medium text-ink">{col.heading}</p>
@@ -108,10 +116,10 @@ export function Footer() {
 
         <div className="mt-10 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-6">
           <span className="text-lg font-medium tracking-tight text-ink">
-            AuditMind <span className="text-brand">AI</span>
+            Evidline
           </span>
           <span className="text-sm text-ink-muted">
-            © 2026 AuditMind AI · Built by Ramesh Shrestha · Every finding traceable to source
+            © 2026 Evidline · Built by Ramesh Shrestha · Every finding traceable to source
             evidence, signed off by a human.
           </span>
         </div>

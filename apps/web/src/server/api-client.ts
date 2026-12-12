@@ -10,7 +10,8 @@
  * No browser code imports this module — "auth is invisible to the frontend" made structural: a
  * React component literally cannot reach the token or the API host.
  */
-import { mintDevToken, type DevPersona } from "@/server/dev-auth";
+import { mintAccessToken } from "@/server/access-token";
+import type { DevPersona } from "@/server/dev-auth";
 
 const API_BASE_URL = process.env.AUDITMIND_API_BASE_URL ?? "http://localhost:8000";
 
@@ -53,7 +54,7 @@ export async function apiFetch<T>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<T> {
-  const token = await mintDevToken(persona);
+  const token = await mintAccessToken(persona);
   const url = new URL(path, API_BASE_URL);
   if (options.searchParams) {
     for (const [key, value] of Object.entries(options.searchParams)) {
@@ -101,7 +102,7 @@ export async function apiFetch<T>(
  * calls this streams `.body`/headers straight through rather than buffering into a JS string.
  */
 export async function apiFetchBinary(persona: DevPersona, path: string): Promise<Response> {
-  const token = await mintDevToken(persona);
+  const token = await mintAccessToken(persona);
   const url = new URL(path, API_BASE_URL);
   const response = await fetch(url, {
     headers: { authorization: `Bearer ${token}` },
@@ -125,7 +126,7 @@ export async function apiFetchBinary(persona: DevPersona, path: string): Promise
 }
 
 /**
- * Unauthenticated request to the API — the only two callers are ``/v1/auth/register`` and
+ * Unauthenticated request to the API — the only callers are ``/v1/auth/register`` and
  * ``/v1/auth/login`` (`api/auth/*` Route Handlers), which are by definition the calls made
  * *before* an identity/token exists. Every other route on the API requires a bearer token; this
  * helper deliberately cannot attach one, so it can't accidentally be reused for an authenticated
@@ -139,6 +140,28 @@ export async function publicApiFetch<T>(path: string, body: unknown): Promise<T>
     body: JSON.stringify(body),
     cache: "no-store",
   });
+
+  if (!response.ok) {
+    let problem: ProblemDetail | null = null;
+    try {
+      problem = (await response.json()) as ProblemDetail;
+    } catch {
+      problem = null;
+    }
+    throw new ApiError(
+      response.status,
+      problem,
+      problem?.detail ?? `API request failed with status ${response.status}`,
+    );
+  }
+  return (await response.json()) as T;
+}
+
+/** Unauthenticated GET — the SSO start/providers calls, which happen before any identity
+ * exists. Same "no bearer token by construction" rule as `publicApiFetch`. */
+export async function publicApiGet<T>(path: string): Promise<T> {
+  const url = new URL(path, API_BASE_URL);
+  const response = await fetch(url, { method: "GET", cache: "no-store" });
 
   if (!response.ok) {
     let problem: ProblemDetail | null = null;

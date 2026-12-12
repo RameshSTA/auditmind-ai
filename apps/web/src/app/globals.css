@@ -34,9 +34,28 @@
   --risk-medium-bg: 251 243 221;
   --risk-low: 26 127 55;
   --risk-low-bg: 233 247 238;
-  /* Google AI blue — #1a73e8 (rgb 26 115 232). The single accent colour, used for
-     primary actions, active nav and links. Invariant across light/dark. */
-  --brand: 26 115 232;
+  /* Databricks primary blue — #2272B4 (rgb 34 114 180). The single accent colour, used for
+     primary actions, active nav and links. */
+  --brand: 34 114 180;
+  /* Primary buttons need their own token: in dark theme --brand lightens
+     for readable links, but white text on that light blue fails contrast
+     (~2:1). Buttons keep a solid blue with white text in both themes. */
+  --btn-bg: 34 114 180;
+  --btn-text: 255 255 255;
+  /* Databricks workspace chrome (live spec): sidebar #F9F7F4, selected item #E6ECF1,
+     "New" button #F8EAEA, Run blue #2272B4, avatar magenta #B45091. AuditMind red #FF3621
+     is reserved for the rising-chevrons logo and the Ray mark — never for chrome. */
+  --db-sidebar: 249 247 244;
+  --db-selected: 230 236 241;
+  --db-new: 248 234 234;
+  --db-run: 34 114 180;
+  --db-avatar: 180 80 145;
+  --db-red: 255 54 33;
+  /* Table row hover / selected — themed so a highlighted row is always readable in both
+     themes (light: light blue-grey bg + dark text; dark: dark blue-grey bg + light text).
+     Never a white highlight with light text. */
+  --row-hover: 232 239 244;
+  --row-selected: 230 236 241;
 }
 
 /* Dark theme (Settings' toggle, SettingsPanel.tsx) — only the neutral surface/text/line tokens
@@ -56,6 +75,38 @@
   --risk-high-bg: 51 44 18;
   --risk-medium-bg: 51 44 18;
   --risk-low-bg: 20 38 28;
+  /* Dark theme: brand lightens so links/active nav stay readable on dark
+     paper; sidebar/selection go dark warm-grey; row highlights are dark
+     blue-grey with light text — never white. */
+  --brand: 126 180 220;
+  /* Dark theme: buttons stay a solid blue under white text — never the
+     lightened link blue (white on #7EB4DC is unreadable). #1F669E keeps
+     ~5.9:1 against white on the dark paper. */
+  --btn-bg: 31 102 158;
+  --btn-text: 255 255 255;
+  --db-sidebar: 30 30 28;
+  --db-selected: 53 88 106;
+  --db-new: 58 26 22;
+  --db-run: 126 180 220;
+  --db-avatar: 180 80 145;
+  --db-red: 255 54 33;
+  --row-hover: 44 74 87;
+  --row-selected: 53 88 106;
+}
+
+/* Colours for the inline SVG widgets (catalog lineage, notebook charts, multimodal panel). These
+   components reference `var(--hatch-widget-*)` directly, and the variables were never defined, so
+   every SVG fill fell back to black. They are full colours (not triplets) because SVG presentation
+   attributes cannot use the `rgb(var(--x) / a)` form. Declared on both theme selectors so each
+   resolves against its own theme's tokens. */
+:root,
+[data-theme="dark"] {
+  --hatch-widget-surface: rgb(var(--paper));
+  --hatch-widget-surface-muted: rgb(var(--surface));
+  --hatch-widget-border: rgb(var(--line));
+  --hatch-widget-text: rgb(var(--ink));
+  --hatch-widget-muted: rgb(var(--ink-muted));
+  --hatch-widget-accent: rgb(var(--brand));
 }
 
 @layer base {
@@ -93,6 +144,14 @@
   }
   h3 {
     @apply text-base;
+  }
+
+  /* Keyboard-first focus: every focusable element gets a visible ring in both
+     themes (WCAG AA, Phase 1). The brand blue is the one accent, so the ring
+     is the same blue the active nav item already uses — one meaning, not two. */
+  :focus-visible {
+    outline: 2px solid rgb(var(--brand));
+    outline-offset: 2px;
   }
 
   a {
@@ -140,27 +199,118 @@
     @apply max-w-[68ch] text-sm text-ink-secondary;
   }
 
-  /* Google AI header — plain white, hairline bottom border, text nav, blue pill CTA.
-     No coloured masthead: the header reads as "Google AI" (white + text links + one
-     blue pill), not as an enterprise console. */
+  /* Databricks top bar — 40px, white, hairline bottom border, compact
+     13px controls. The shell inside is a full-height flex row, not a
+     padded page container. */
   .topbar {
     @apply relative z-10 border-b border-line bg-paper;
+    height: 40px;
   }
   .topbar .shell {
-    @apply flex items-center gap-4 py-3;
+    @apply flex h-full items-center gap-2;
     max-width: none;
-    padding-left: 1.5rem;
-    padding-right: 1.75rem;
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
   }
-  /* Google AI text nav — plain 14px links, 28px apart, blue on hover/active. */
-  .header-nav {
-    @apply hidden items-center gap-7 lg:flex;
+  /* "Skip to content" — the first control in the tab order, off-screen until
+     focused, then a visible chip over the top bar. */
+  .skip-link {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
-  .header-nav a {
-    @apply text-sm text-ink-secondary no-underline;
+  .skip-link:focus {
+    position: fixed;
+    top: 4px;
+    left: 4px;
+    z-index: 100;
+    width: auto;
+    height: auto;
+    clip: auto;
+    padding: 6px 12px;
+    border: 1px solid rgb(var(--line-strong));
+    border-radius: 6px;
+    background: rgb(var(--paper));
+    color: rgb(var(--brand));
+    font-size: 13px;
+    font-weight: 500;
   }
-  .header-nav a:hover {
-    @apply text-brand underline;
+  /* Top-bar sidebar toggles: the hamburger opens the drawer on phone, the
+     collapse chevron collapses the rail on desktop — one is always hidden. */
+  .topbar-menu-btn,
+  .topbar-collapse-btn {
+    @apply flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center rounded text-ink-secondary;
+  }
+  .topbar-menu-btn:hover,
+  .topbar-collapse-btn:hover {
+    @apply bg-line text-ink;
+  }
+  @media (min-width: 769px) {
+    .topbar-menu-btn {
+      display: none;
+    }
+  }
+  @media (max-width: 768px) {
+    .topbar-collapse-btn,
+    .topbar .workspace-ray-toggle {
+      display: none;
+    }
+    /* The search trigger stays reachable on phone as an icon-only button
+       (hamburger-adjacent): there is no keyboard for Ctrl+K/P, so hiding
+       it would leave the palette unreachable. */
+    .command-trigger {
+      width: 32px;
+      flex-shrink: 0;
+      justify-content: center;
+      padding-left: 0;
+      padding-right: 0;
+    }
+    .command-trigger span {
+      display: none;
+    }
+  }
+  /* Avatar menu — magenta avatar button, dropdown with the account header
+     (name + role) and the real account actions. */
+  .avatar-menu-wrap {
+    @apply relative flex-shrink-0;
+  }
+  .avatar-menu-button {
+    @apply flex cursor-pointer items-center justify-center rounded-full;
+    padding: 0;
+    border: none;
+    background: transparent;
+  }
+  .avatar-menu {
+    @apply absolute right-0 top-full z-50 mt-1 w-56 overflow-hidden border border-line-strong bg-paper py-1;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(13, 13, 13, 0.16);
+  }
+  .avatar-menu-header {
+    @apply border-b border-line px-3 py-2.5;
+  }
+  .avatar-menu-name {
+    @apply block text-[13px] font-semibold text-ink;
+  }
+  .avatar-menu-meta {
+    @apply block text-xs text-ink-muted;
+  }
+  .avatar-menu-item {
+    @apply flex w-full cursor-pointer items-center bg-transparent px-3 py-2 text-left text-[13px] text-ink-secondary no-underline;
+    border: none;
+  }
+  a.avatar-menu-item:hover,
+  button.avatar-menu-item:hover {
+    @apply text-ink no-underline;
+    background: rgb(var(--row-hover));
+  }
+  .avatar-menu-signout {
+    @apply m-0 border-t border-line pt-1;
+  }
+  .avatar-menu-signout .avatar-menu-item {
+    @apply w-full;
   }
 
   .brand {
@@ -170,11 +320,13 @@
     @apply text-brand;
   }
 
+  /* Databricks avatar — magenta #B45091 circle with white initials. */
   .avatar {
-    @apply inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-ink text-[12px] font-semibold text-paper;
+    @apply inline-flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full text-[12px] font-semibold text-white;
+    background: rgb(var(--db-avatar));
   }
 
-  /* App shell: fixed sidebar rail + fluid main column. */
+  /* App shell: Databricks sidebar rail + fluid main column. */
   .app-body {
     @apply flex min-h-screen flex-col;
   }
@@ -182,19 +334,88 @@
     @apply flex flex-1;
   }
 
+  /* Databricks sidebar — 185px, pale warm off-white #F9F7F4, thin outline
+     icons + 13px labels. Collapses to a 60px icon rail. */
   .sidebar {
-    @apply flex flex-shrink-0 flex-col bg-surface;
-    width: 232px;
-    transition: width 150ms ease;
+    @apply flex flex-shrink-0 flex-col;
+    width: 185px;
+    background: rgb(var(--db-sidebar));
+    transition:
+      width 150ms ease,
+      transform 200ms ease;
   }
   .sidebar-collapsed {
     width: 60px;
   }
-  .sidebar-toggle {
-    @apply m-2 flex h-8 w-8 flex-shrink-0 cursor-pointer items-center justify-center self-end rounded text-ink-secondary;
+  /* "New" — full-width #F8EAEA button with the red "+", menu below it with
+     the real create actions. */
+  .sidebar-new {
+    @apply relative px-2 pt-2;
   }
-  .sidebar-toggle:hover {
-    @apply bg-line;
+  .sidebar-new-button {
+    @apply flex w-full cursor-pointer items-center gap-2 rounded px-2.5 py-1.5 text-[13px] font-medium text-ink;
+    background: rgb(var(--db-new));
+    border: 1px solid transparent;
+  }
+  .sidebar-new-button:hover {
+    border-color: rgb(var(--line-strong));
+  }
+  .sidebar-new-button svg:first-child {
+    color: rgb(var(--db-red));
+  }
+  .sidebar-new-chevron {
+    @apply ml-auto text-ink-muted;
+  }
+  .sidebar-new-menu {
+    @apply absolute inset-x-2 top-full z-50 mt-1 overflow-hidden border border-line-strong bg-paper py-1;
+    border-radius: 6px;
+    box-shadow: 0 8px 24px rgba(13, 13, 13, 0.16);
+  }
+  .sidebar-new-item {
+    @apply flex items-center gap-2.5 px-3 py-2 text-[13px] text-ink-secondary no-underline;
+  }
+  /* Same truncation as the nav labels — "New investigation" is wider
+     than the dropdown allows. */
+  .sidebar-new-item > svg {
+    flex-shrink: 0;
+  }
+  .sidebar-new-item > span {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  a.sidebar-new-item:hover {
+    @apply text-ink no-underline;
+    background: rgb(var(--row-hover));
+  }
+  /* Mobile drawer — the rail leaves the flow and slides in over a dimmed
+     scrim; closed it sits off-screen left. Always full-width in the drawer,
+     even when the desktop rail is collapsed. */
+  .sidebar-scrim {
+    position: fixed;
+    inset: 56px 0 0 0;
+    z-index: 40;
+    background: rgba(13, 13, 13, 0.4);
+  }
+  @media (max-width: 768px) {
+    .sidebar {
+      position: fixed;
+      top: 56px;
+      bottom: 0;
+      left: 0;
+      z-index: 50;
+      width: 240px;
+      transform: translateX(-105%);
+      box-shadow: 0 8px 24px rgba(13, 13, 13, 0.2);
+    }
+    .sidebar.sidebar-collapsed {
+      width: 240px;
+    }
+    .sidebar-drawer-open {
+      transform: translateX(0);
+    }
   }
   .sidebar-nav {
     @apply flex flex-1 flex-col gap-0.5 overflow-y-auto px-2 pb-4;
@@ -204,13 +425,31 @@
   }
 
   .nav-item {
-    @apply flex items-center gap-2.5 rounded px-2.5 py-2 text-[13px] font-medium text-ink-secondary;
+    @apply flex items-center gap-2.5 rounded px-2.5 py-1.5 text-[13px] font-medium text-ink-secondary;
+  }
+  /* Long labels ("Documents & Evidence") are wider than the 185px rail
+     allows — without truncation they wrapped onto two lines. The icon is
+     fixed, only the label gives way, with an ellipsis. */
+  .nav-item > svg {
+    flex-shrink: 0;
+  }
+  .nav-item-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   a.nav-item:hover {
-    @apply bg-line text-ink no-underline;
+    @apply text-ink no-underline;
+    background: rgb(var(--row-hover));
   }
+  /* Selected nav — pale blue-grey #E6ECF1 with brand-blue text/icon, never
+     colour alone (the active item also gets aria-current="page"). */
   .nav-item-active {
-    @apply bg-[#e8f0fe] text-brand shadow-none;
+    @apply font-medium shadow-none;
+    background: rgb(var(--db-selected));
+    color: rgb(var(--brand));
   }
   .nav-item-disabled {
     @apply cursor-default text-ink-muted opacity-60;
@@ -225,6 +464,15 @@
   .main-content .shell {
     max-width: 1280px;
   }
+  /* Inside an engagement the workspace shell owns its own spacing, so the
+     page container is flush — no big page padding, no max-width. The
+     landing page keeps its own container: only engagement routes get the
+     `workspace-page` class on <main> (AppChrome). Placed after
+     `.main-content .shell` so it wins at equal specificity. */
+  .workspace-page .shell {
+    padding: 0;
+    max-width: none;
+  }
 
   .site-footer .shell {
     max-width: none;
@@ -232,18 +480,25 @@
     padding-right: 1.5rem;
   }
 
-  .who {
-    @apply flex items-center gap-3 text-[13px] text-ink-secondary;
-  }
-
+  /* Databricks card — white, hairline border, 6px radius, soft shadow on
+     hover. No oversized pill radii inside the workspace. */
   .card {
-    @apply rounded-3xl border border-line-strong bg-paper p-6;
+    @apply border border-line-strong bg-paper p-6;
+    border-radius: 6px;
     transition:
       box-shadow 150ms ease,
-      border-color 150ms ease;
+      border-color 150ms ease,
+      transform 150ms ease;
   }
   .card:hover {
     box-shadow: 0 4px 20px rgba(32, 33, 36, 0.08);
+  }
+
+  /* A card that must stand out as a warning (recovery codes, one-time
+     secrets) — the risk-high tint token, never a hard-coded light yellow:
+     the old #fef7e0 sat unchanged in dark theme with muted text on it. */
+  .card-warn {
+    background: rgb(var(--risk-high-bg));
   }
 
   .report-markdown h1 {
@@ -291,6 +546,28 @@
   .report-evidence {
     @apply relative mb-3 rounded border border-line bg-surface py-2 pl-5 pr-3 text-[13px] text-ink-secondary;
   }
+
+  /* The cited span inside a chunk viewer — the passage a citation actually points at, shown
+   * with a highlighter treatment so the reviewer sees exactly what the sentence was grounded
+   * in, not just which chunk it came from. */
+  .citation-span {
+    background: rgb(var(--risk-high-bg));
+    border-radius: 2px;
+    padding: 0 1px;
+  }
+
+  /* A clickable citation inside a Ray answer — a real button (it opens the chunk viewer),
+   * styled as an inline link so it reads as a citation, not a call to action. */
+  .citation-link {
+    color: rgb(var(--brand));
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    cursor: pointer;
+    padding: 0;
+    background: none;
+    border: none;
+    font: inherit;
+  }
   .report-evidence::before {
     content: "\201C";
     @apply absolute left-1.5 top-0 text-lg leading-none text-ink-muted;
@@ -318,7 +595,8 @@
      affordance is never squeezed into a small square card, with enough hover lift that it reads
      as a real navigational door, not a static content card. */
   .workspace-card {
-    @apply flex items-center justify-between gap-6 rounded-3xl border border-line-strong bg-paper p-6 no-underline;
+    @apply flex items-center justify-between gap-6 border border-line-strong bg-paper p-6 no-underline;
+    border-radius: 6px;
     transition:
       box-shadow 150ms ease,
       border-color 150ms ease;
@@ -328,10 +606,13 @@
     box-shadow: 0 4px 20px rgba(32, 33, 36, 0.08);
   }
   .workspace-card-cta {
-    @apply flex flex-shrink-0 items-center gap-1.5 rounded-full border border-brand bg-brand px-4 py-2 text-[13px] font-medium text-white;
+    @apply flex flex-shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-[13px] font-medium;
+    background: rgb(var(--btn-bg));
+    color: rgb(var(--btn-text));
+    border: 1px solid transparent;
   }
   .workspace-card:hover .workspace-card-cta {
-    @apply border-[#174ea6] bg-[#174ea6];
+    filter: brightness(0.9);
   }
 
   /* Monitoring (MonitoringPanel.tsx) — an at-a-glance status banner plus per-service cards,
@@ -371,54 +652,60 @@
     box-shadow: 0 4px 20px rgba(13, 13, 13, 0.08);
   }
 
-  /* AI Copilot's chat thread (CopilotPanel.tsx). */
-  .copilot-thread {
+  /* Ray's chat thread (RayPanel.tsx). */
+  .ray-thread {
     @apply grid gap-4 overflow-y-auto pr-1;
     max-height: 60vh;
   }
-  .copilot-message {
+  .ray-message {
     @apply flex items-start gap-2.5;
   }
-  .copilot-message-user {
+  .ray-message-user {
     @apply flex-row-reverse;
   }
-  .copilot-avatar {
+  .ray-avatar {
     @apply mt-1.5 flex-shrink-0 text-ink-muted;
   }
-  .copilot-bubble {
+  .ray-bubble {
     @apply max-w-[75%] rounded-md border border-line-strong bg-surface px-4 py-2.5 text-[13px] leading-relaxed text-ink;
   }
-  .copilot-bubble p {
+  .ray-bubble p {
     @apply mb-2 last:mb-0;
   }
-  .copilot-message-user .copilot-bubble {
+  .ray-message-user .ray-bubble {
     @apply border-ink bg-ink text-paper;
   }
-  .copilot-empty {
+  .ray-empty {
     @apply flex flex-col items-center justify-center py-10 text-center text-ink-muted;
   }
-  .copilot-thinking {
+  .ray-thinking {
     @apply text-sm italic text-ink-muted;
   }
-  .copilot-composer {
+  .ray-composer {
     @apply flex items-end gap-2.5;
   }
-  .copilot-composer-input {
+  .ray-composer-input {
     @apply flex-1 resize-none;
   }
 
+  /* Databricks button — 6px radius, compact. Primary is the Databricks
+     blue; hover darkens via brightness so it works in both themes. */
   .btn {
-    @apply flex-shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-line-strong bg-paper px-4 py-2 text-sm font-medium text-ink;
+    @apply flex-shrink-0 cursor-pointer whitespace-nowrap rounded-md border border-line-strong bg-paper px-4 py-2 text-sm font-medium text-ink;
   }
   .btn:hover {
     @apply bg-surface;
   }
-  /* Google AI primary CTA — #1a73e8 pill, white text, darker blue on hover. */
+  /* AuditMind primary CTA — Databricks blue pill, white text. The colour
+     comes from the --btn-bg token, never --brand: in dark theme --brand
+     lightens for links and white text on it fails contrast. */
   .btn-primary {
-    @apply border-brand bg-brand text-white;
+    background: rgb(var(--btn-bg));
+    color: rgb(var(--btn-text));
+    border-color: transparent;
   }
   .btn-primary:hover {
-    @apply border-[#174ea6] bg-[#174ea6];
+    filter: brightness(0.9);
   }
   .btn-danger {
     @apply border-line-strong text-risk-critical;
@@ -491,10 +778,12 @@
     @apply text-risk-high;
   }
   .status-completed,
+  .status-succeeded,
   .status-approve {
     @apply text-risk-low;
   }
   .status-halted,
+  .status-killed,
   .status-failed,
   .status-reject {
     @apply text-risk-critical;
@@ -508,6 +797,44 @@
   }
   table.data tbody td {
     @apply border-b border-line px-2.5 py-3 align-top;
+  }
+  table.data tbody tr.row-selected {
+    background: rgb(var(--surface) / 0.6);
+    box-shadow: inset 3px 0 0 rgb(var(--brand) / 1);
+  }
+  /* Highlight readability (both themes): a hovered or selected row always
+     keeps dark text on a light highlight, or light text on a dark highlight
+     — never a white background with light text. */
+  table.data tbody tr:hover td {
+    background: rgb(var(--row-hover));
+    color: rgb(var(--ink));
+  }
+  table.data tbody tr.row-selected td {
+    background: rgb(var(--row-selected));
+    color: rgb(var(--ink));
+  }
+
+  /* Scrollable, windowed tables (Phase 6 perf pass). The audit trail can
+     hold 1,000 rows; `.table-scroll` caps the viewport and the component
+     renders only the visible window (see lib/virtualization.ts). Cells are
+     single-line by design — that is what makes the fixed row height exact —
+     so long values scroll horizontally instead of wrapping and breaking the
+     windowing math. The sticky header keeps column labels visible while
+     scrolling. */
+  .table-scroll {
+    max-height: 480px;
+    overflow: auto;
+    border: 1px solid rgb(var(--line));
+    border-radius: 8px;
+  }
+  .table-scroll table.data tbody td {
+    white-space: nowrap;
+  }
+  .table-scroll table.data thead th {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: rgb(var(--surface));
   }
 
   .muted {
@@ -543,6 +870,13 @@
      other animation in this file. */
   .skeleton {
     @apply rounded bg-line;
+  }
+
+  /* Landing "How it works" step number — a filled token circle, never a
+     hard-coded light blue: the old #e8f0fe sat unchanged in dark theme. */
+  .landing-step-num {
+    background: rgb(var(--db-selected));
+    color: rgb(var(--brand));
   }
 
   /* Toasts: ephemeral confirmation that a mutation landed. Errors deliberately stay in ErrorNotice
@@ -586,11 +920,28 @@
     box-shadow: 0 12px 32px rgba(13, 13, 13, 0.2);
   }
 
-  /* Command palette (Cmd/Ctrl+K) trigger — a white search pill on the brand-color masthead,
-     always in that context today (layout.tsx), so it's styled for it directly rather than scoped
-     under `.topbar`. */
+  /* Command palette (Cmd/Ctrl+K, Ctrl/Cmd+P) trigger — the Databricks-style
+     search box in the top bar: ~360px, 6px radius, themed surface. Icon-only
+     on phone (see the max-width:768px rule below), never hidden — there is
+     no keyboard shortcut on phone. The trigger flexes with the top bar and
+     the label truncates with an ellipsis: at laptop widths the box used to
+     shrink below its text and the placeholder wrapped onto two lines while
+     "Ctrl K" wrapped too. Nothing inside the trigger may ever wrap now —
+     the icon and the Ctrl+K chip are fixed, only the label gives way. */
   .command-trigger {
-    @apply flex min-w-[220px] items-center gap-2 rounded-full border border-transparent bg-[#f0f4f9] px-4 py-2 text-[13px] text-ink-muted;
+    @apply flex min-w-0 items-center gap-2 overflow-hidden rounded-md border border-line-strong bg-surface px-3 py-1.5 text-[13px] text-ink-muted;
+    flex: 1 1 200px;
+    max-width: 360px;
+  }
+  .command-trigger > svg {
+    flex-shrink: 0;
+  }
+  .command-trigger-label {
+    min-width: 0;
+    flex: 1 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .command-trigger:hover {
     @apply text-ink-secondary;
@@ -598,6 +949,20 @@
   }
   .command-trigger .kbd {
     @apply ml-auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  /* Narrower windows give the search box less room before anything else
+     has to shrink — the label truncates first, the chip never wraps. */
+  @media (max-width: 1100px) {
+    .command-trigger {
+      max-width: 280px;
+    }
+  }
+  @media (max-width: 900px) {
+    .command-trigger {
+      max-width: 200px;
+    }
   }
   .kbd {
     @apply rounded border border-line-strong bg-surface px-1.5 py-0.5 text-[11px] font-medium text-ink-muted;
@@ -618,6 +983,131 @@
   }
   .command-item-active {
     @apply bg-surface text-ink;
+  }
+
+  /* Workspace shell (Phase 1) — the tabbed multi-document editor area. All
+     workspace chrome lives here, in tokens, never as inline styles: the
+     topbar (engagement switcher + tabs + Ray toggle), the tab strip
+     (active tab by underline + weight, never colour alone), and the
+     resizable split panes. Dark theme comes free: every colour routes
+     through the theme tokens above. */
+  .workspace-shell {
+    @apply flex flex-col;
+  }
+  .workspace-topbar {
+    @apply flex flex-nowrap items-center gap-2 border-b border-line;
+    height: 40px;
+  }
+  .workspace-switcher {
+    @apply shrink-0;
+  }
+  .workspace-switcher select {
+    @apply cursor-pointer rounded border border-line-strong bg-paper px-2 py-1.5 text-sm font-medium text-ink;
+  }
+  .workspace-tabs {
+    @apply flex min-w-0 flex-1 flex-nowrap items-stretch gap-1 overflow-x-auto;
+    height: 40px;
+    /* A tab strip scrolls; it must never show a scrollbar track. */
+    scrollbar-width: none;
+  }
+  .workspace-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  /* One tab: a fixed 40px row, label + close on one line, never wrapping.
+     The active tab is a filled surface tab with a brand underline and
+     semibold label — underline alone was too quiet, and the close button
+     used to sit on a different baseline from the label. Inactive tabs get
+     a hover fill so the strip reads as one control, not loose text. */
+  .workspace-tab {
+    @apply flex shrink-0 items-center gap-1 border-b-2 border-b-transparent px-2.5;
+    height: 40px;
+    border-radius: 6px 6px 0 0;
+  }
+  .workspace-tab:hover {
+    background: rgb(var(--row-hover));
+  }
+  .workspace-tab-active {
+    @apply border-b-brand font-semibold;
+    background: rgb(var(--surface));
+  }
+  .workspace-tab-button {
+    @apply max-w-[200px] overflow-hidden text-ellipsis whitespace-nowrap px-1 text-[13px] leading-none text-ink-secondary;
+  }
+  .workspace-tab-active .workspace-tab-button {
+    @apply text-ink;
+  }
+  .workspace-tab-close {
+    @apply flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-ink-muted opacity-60;
+  }
+  .workspace-tab:hover .workspace-tab-close,
+  .workspace-tab-active .workspace-tab-close {
+    opacity: 1;
+  }
+  .workspace-tab-close:hover {
+    @apply bg-line text-ink;
+  }
+  .workspace-ray-toggle {
+    @apply ml-auto flex shrink-0 items-center gap-1.5 rounded border border-line-strong px-2.5 py-1.5 text-[13px] text-ink-secondary;
+  }
+  .workspace-ray-toggle-active {
+    background: rgb(var(--db-selected));
+    color: rgb(var(--brand));
+    border-color: rgb(var(--brand));
+  }
+  .workspace-panes {
+    @apply flex items-stretch;
+  }
+  /* Workspace home cards — the .card 6px radius plus a hover lift (the
+     .card shadow already applies on hover). */
+  .workspace-home-card:hover {
+    transform: translateY(-1px);
+  }
+  /* Phone (<=560px): the Ray pane stacks full-width below the content in
+     one scroll — no side-by-side overflow, no clipped content. The divider
+     disappears with the split, and the inline width the shell sets is
+     overridden so the pane is truly full-width. */
+  @media (max-width: 560px) {
+    .workspace-panes {
+      flex-direction: column;
+    }
+    .workspace-divider {
+      display: none;
+    }
+    .workspace-side-pane {
+      width: auto !important;
+      border-left: none;
+      border-top: 1px solid rgb(var(--line));
+      padding-left: 0;
+      padding-top: 1rem;
+    }
+    .workspace-switcher select {
+      max-width: 140px;
+    }
+  }
+  .workspace-main-pane {
+    @apply min-w-0 flex-1;
+  }
+  .workspace-divider {
+    @apply mx-2 w-1.5 shrink-0 cursor-col-resize rounded bg-line;
+  }
+  .workspace-divider:hover,
+  .workspace-divider:focus-visible {
+    @apply bg-brand;
+  }
+  .workspace-side-pane {
+    @apply shrink-0 overflow-y-auto border-l border-line pl-4;
+  }
+  /* Ray slide-over on the legacy engagement section pages (AppChrome.tsx):
+     the workspace shell has its own resizable side pane; these pages don't,
+     so Ray arrives as a fixed right-hand panel over a dimmed backdrop. */
+  .ray-slideover-backdrop {
+    @apply fixed inset-0 z-40 bg-black/30;
+  }
+  .ray-slideover {
+    @apply fixed inset-y-0 right-0 z-50 w-[420px] max-w-[92vw] overflow-y-auto border-l border-line bg-surface p-5 shadow-2xl;
+  }
+  .ray-slideover-header {
+    @apply mb-3 flex items-center justify-between gap-3;
   }
 }
 
@@ -647,6 +1137,117 @@
     break-inside: avoid;
   }
 }
+
+/* Knowledge graph canvas (KnowledgeGraphCanvas.tsx) — edges, nodes, tooltip.
+   The pulse animation lives in the prefers-reduced-motion block below: a user
+   who asked the OS for reduced motion gets a static graph instead of a pulsing
+   one. */
+.graph-edge {
+  stroke: rgb(var(--line-strong));
+  stroke-width: 1.25;
+}
+.graph-node {
+  cursor: pointer;
+}
+.graph-flow-dot {
+  fill: rgb(var(--brand));
+}
+.graph-pulse {
+  fill: none;
+  stroke-width: 2;
+}
+.graph-tooltip {
+  z-index: 50;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid rgb(var(--line));
+  border-radius: 8px;
+  background: rgb(var(--paper));
+  color: rgb(var(--ink));
+  box-shadow: 0 4px 16px rgb(var(--ink) / 0.12);
+  font-size: 12px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+  /* Login screen — the AuditMind login process: a standalone very-light-grey
+     page, centred logo + lowercase wordmark at the top, one white card ~400px
+     wide with a soft shadow. Dark mode uses the paper surface instead of
+     white, so the card never glares. */
+  .login-screen {
+    min-height: 100dvh;
+    background: #f5f5f5;
+  }
+  [data-theme="dark"] .login-screen {
+    background: rgb(var(--surface));
+  }
+  .login-screen-inner {
+    margin: 0 auto;
+    max-width: 440px;
+    padding: 64px 16px 48px;
+  }
+  .login-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 32px;
+  }
+  .login-wordmark {
+    font-size: 28px;
+    font-weight: 500;
+    letter-spacing: -0.02em;
+    color: rgb(var(--ink));
+  }
+  .login-card-wrap {
+    width: 100%;
+  }
+  .login-card {
+    width: 100%;
+    max-width: 400px;
+    margin: 0 auto;
+    padding: 28px 28px 24px;
+    border-radius: 16px;
+    background: #ffffff;
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.06),
+      0 8px 24px rgb(0 0 0 / 0.08);
+  }
+  [data-theme="dark"] .login-card {
+    background: rgb(var(--paper));
+    box-shadow:
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 8px 24px rgb(0 0 0 / 0.35);
+  }
+  .login-sso {
+    width: 100%;
+    justify-content: center;
+    gap: 10px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+    background: rgb(var(--paper));
+  }
+  .login-sso:disabled {
+    cursor: not-allowed;
+    opacity: 0.65;
+  }
+  .login-divider {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 4px 0;
+    color: rgb(var(--ink-muted));
+    font-size: 13px;
+  }
+  .login-divider::before,
+  .login-divider::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid rgb(var(--line));
+  }
+  .login-divider span {
+    padding: 0 2px;
+  }
 
 /* Motion only to orient (page transitions, expand/collapse) — never decorative. Gated behind
    prefers-reduced-motion: no-preference so a user who has asked the OS for reduced motion gets
@@ -700,4 +1301,643 @@
   .skeleton {
     animation: skeleton-pulse 1.4s ease-in-out infinite;
   }
+
+  @keyframes graph-ping {
+    0% {
+      opacity: 0.55;
+      transform: scale(0.7);
+    }
+    100% {
+      opacity: 0;
+      transform: scale(2.1);
+    }
+  }
+  .graph-pulse {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: graph-ping 1.8s ease-out infinite;
+  }
+
+  /* Landing + view animations — entrance, scroll-reveal, panel slide-in.
+     All one-way, all finishing fast, all gated to no-preference above. */
+  @keyframes reveal-up {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  /* Hidden only when JS runs (layout.tsx adds .js before first paint):
+     without JS the content must stay visible — never an opacity:0 trap. */
+  html.js .reveal {
+    opacity: 0;
+  }
+  .reveal-visible {
+    animation: reveal-up 600ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    animation-delay: var(--stagger, 0ms);
+  }
+
+  @keyframes view-enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .view-enter {
+    animation: view-enter 180ms ease-out;
+  }
+
+  @keyframes slide-in-right {
+    from {
+      opacity: 0;
+      transform: translateX(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  .slide-in-right {
+    animation: slide-in-right 220ms ease-out;
+  }
+
+  @keyframes beam-sweep {
+    from {
+      background-position: -200% 0;
+    }
+    to {
+      background-position: 200% 0;
+    }
+  }
+  .beam-accent {
+    background-image: linear-gradient(
+      100deg,
+      rgb(var(--brand)) 0%,
+      rgb(var(--db-red)) 50%,
+      rgb(var(--brand)) 100%
+    );
+    background-size: 200% 100%;
+    animation: beam-sweep 5s linear infinite;
+  }
+
+  /* The beam divider under the landing hero — a 2px bar carrying the
+     sweeping brand-to-red gradient. Decorative (aria-hidden in markup),
+     so it only exists where motion is allowed. */
+  .beam-divider {
+    height: 2px;
+    border: 0;
+    border-radius: 2px;
+  }
+
+  /* Count-up stat values keep tabular numerals so the row doesn't
+     jitter in width while the number climbs. */
+  .stat-value {
+    font-variant-numeric: tabular-nums;
+  }
+
 }
+
+/* ═════════════ Landing page (lp2-*) — light, spacious, product-first (Databricks / Google
+   references): warm off-white hero, big left-aligned type, one dark band, generous whitespace.
+   Motion is gated behind prefers-reduced-motion. ═════════════ */
+.lp2 { color: rgb(var(--ink)); }
+.lp2-wrap { margin: 0 auto; max-width: 1180px; padding-left: 1.25rem; padding-right: 1.25rem; }
+.lp2-bleed { width: 100vw; margin-left: calc(50% - 50vw); }
+.lp2-section { padding-top: 6rem; scroll-margin-top: 4rem; }
+.lp2-hero {
+  margin-top: -2.5rem;
+  padding: 5.5rem 0 5rem;
+  background:
+    radial-gradient(60rem 28rem at 85% -10%, rgb(var(--brand) / 0.14), transparent 60%),
+    radial-gradient(40rem 22rem at 0% 0%, rgba(109, 92, 232, 0.08), transparent 60%),
+    #f6f5f2;
+  border-bottom: 1px solid rgb(var(--line));
+}
+[data-theme="dark"] .lp2-hero { background: radial-gradient(60rem 28rem at 85% -10%, rgb(var(--brand) / 0.2), transparent 60%), rgb(var(--surface)); }
+.lp2-hero-grid { display: grid; gap: 3rem; align-items: center; }
+@media (min-width: 960px) { .lp2-hero-grid { grid-template-columns: 1.05fr 0.95fr; gap: 4rem; } }
+.lp2-pill {
+  display: inline-flex; align-items: center; gap: 0.5rem; margin: 0 0 1.4rem;
+  border-radius: 999px; padding: 0.35rem 0.85rem; font-size: 0.8rem;
+  color: rgb(var(--ink-secondary)); background: rgb(var(--paper)); border: 1px solid rgb(var(--line-strong));
+}
+.lp2-dot { width: 7px; height: 7px; border-radius: 999px; background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, 0.18); }
+.lp2-h1 {
+  font-size: clamp(2.4rem, 4.6vw, 3.6rem); line-height: 1.04; letter-spacing: -0.035em;
+  font-weight: 600; color: rgb(var(--ink)); margin: 0;
+}
+.lp2-h1 span { color: rgb(var(--brand)); }
+.lp2-lede { margin: 1.5rem 0 0; max-width: 54ch; font-size: 1.08rem; line-height: 1.65; color: rgb(var(--ink-secondary)); }
+.lp2-cta-row { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+.lp2-center { justify-content: center; }
+.lp2-btn {
+  display: inline-flex; align-items: center; gap: 0.5rem; border-radius: 999px;
+  padding: 0.85rem 1.5rem; font-size: 0.95rem; font-weight: 600; text-decoration: none;
+  transition: transform 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+.lp2-btn:hover { transform: translateY(-1px); text-decoration: none; }
+.lp2-btn-dark { background: #111827; color: #fff; box-shadow: 0 6px 20px rgba(17, 24, 39, 0.22); }
+.lp2-btn-dark:hover { background: #1f2937; }
+[data-theme="dark"] .lp2-btn-dark { background: #fff; color: #111827; }
+.lp2-btn-line { color: rgb(var(--ink)); border: 1px solid rgb(var(--line-strong)); background: rgb(var(--paper)); }
+.lp2-btn-line:hover { background: rgb(var(--surface)); }
+.lp2-btn-light { background: #fff; color: #0b1530; margin-top: 1.8rem; }
+
+/* Product card */
+.lp2-product {
+  border-radius: 18px; background: rgb(var(--paper)); border: 1px solid rgb(var(--line));
+  box-shadow: 0 30px 80px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.05);
+}
+.lp2-product-bar { display: flex; align-items: center; gap: 6px; padding: 0.75rem 1rem; border-bottom: 1px solid rgb(var(--line)); font-size: 0.75rem; color: rgb(var(--ink-muted)); }
+.lp2-product-bar i { width: 10px; height: 10px; border-radius: 999px; background: rgb(var(--line-strong)); }
+.lp2-product-bar span { margin-left: 0.6rem; }
+.lp2-product-body { padding: 1.4rem; }
+.lp2-row-head { display: flex; align-items: center; gap: 0.7rem; }
+.lp2-row-title { flex: 1; font-weight: 600; }
+.lp2-amount { font-weight: 600; font-variant-numeric: tabular-nums; }
+.lp2-chip { border-radius: 6px; padding: 0.15rem 0.55rem; font-size: 0.68rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.lp2-chip-high { background: #fee2e2; color: #b91c1c; }
+.lp2-row-text { margin: 0.8rem 0 0; font-size: 0.9rem; line-height: 1.6; color: rgb(var(--ink-secondary)); }
+.lp2-cites { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.lp2-cite { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 8px; padding: 0.28rem 0.65rem; font-size: 0.75rem; font-family: ui-monospace, Menlo, monospace; color: #1d4ed8; background: #eff6ff; border: 1px solid #dbeafe; }
+.lp2-cite-rule { font-family: inherit; color: #6d28d9; background: #f5f3ff; border-color: #ede9fe; }
+.lp2-steps { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.2rem; font-size: 0.75rem; }
+.lp2-step { display: inline-flex; align-items: center; gap: 0.35rem; border-radius: 999px; padding: 0.28rem 0.75rem; }
+.lp2-step-done { color: #15803d; background: #dcfce7; }
+.lp2-step-wait { color: #a16207; background: #fef9c3; }
+.lp2-step-line { flex: 0 0 1.2rem; height: 1px; background: rgb(var(--line-strong)); }
+.lp2-step-pulse { width: 7px; height: 7px; border-radius: 999px; background: #eab308; }
+
+/* Stats */
+.lp2-stats { display: grid; gap: 1.5rem; padding-top: 4rem; }
+@media (min-width: 720px) { .lp2-stats { grid-template-columns: repeat(3, 1fr); } .lp2-stat + .lp2-stat { border-left: 1px solid rgb(var(--line)); } }
+.lp2-stat { text-align: center; padding: 0.5rem 1rem; }
+.lp2-stat-num { font-size: clamp(2.5rem, 5vw, 3.75rem); font-weight: 600; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.lp2-stat p { margin: 0.7rem auto 0; max-width: 28ch; font-size: 0.92rem; color: rgb(var(--ink-secondary)); }
+
+/* Section headings */
+.lp2-eyebrow { font-size: 0.78rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgb(var(--brand)); margin: 0; }
+.lp2-eyebrow-light { color: #7cc0ff; }
+.lp2-h2 { margin: 0.6rem 0 0; font-size: clamp(1.9rem, 3.8vw, 2.9rem); line-height: 1.1; letter-spacing: -0.03em; font-weight: 600; }
+.lp2-h2-light { color: #fff; }
+.lp2-sub { margin: 1rem 0 0; max-width: 60ch; font-size: 1.05rem; line-height: 1.65; color: rgb(var(--ink-secondary)); }
+.lp2-sub-light { color: #b6c4e2; }
+
+/* Alternating feature rows */
+.lp2-feature { display: grid; gap: 2.5rem; align-items: center; margin-top: 4.5rem; }
+@media (min-width: 900px) { .lp2-feature { grid-template-columns: 1fr 1fr; gap: 5rem; } .lp2-feature-flip > :first-child { order: 2; } }
+.lp2-feature h3 { margin: 0; font-size: 1.7rem; letter-spacing: -0.02em; font-weight: 600; }
+.lp2-feature p { margin: 0.9rem 0 0; font-size: 1.02rem; line-height: 1.7; color: rgb(var(--ink-secondary)); }
+.lp2-visual { border-radius: 18px; padding: 1.8rem; background: #f6f5f2; border: 1px solid rgb(var(--line)); display: grid; gap: 0.9rem; }
+[data-theme="dark"] .lp2-visual { background: rgb(var(--surface)); }
+.lp2-test { display: grid; grid-template-columns: 9.5rem 1fr 1rem; align-items: center; gap: 0.8rem; font-size: 0.85rem; padding: 0.7rem 0.9rem; border-radius: 10px; background: rgb(var(--paper)); border: 1px solid rgb(var(--line)); color: rgb(var(--ink)); }
+.lp2-test svg { color: #16a34a; }
+.lp2-bar { height: 6px; border-radius: 999px; background: rgb(var(--line)); overflow: hidden; }
+.lp2-bar i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgb(var(--brand)), #6d5ce8); }
+.lp2-quote { padding: 1.1rem 1.2rem; border-radius: 12px; background: rgb(var(--paper)); border: 1px solid rgb(var(--line)); font-size: 0.95rem; line-height: 1.6; border-left: 4px solid rgb(var(--brand)); }
+.lp2-approve { display: flex; align-items: center; gap: 0.8rem; padding: 0.85rem 1rem; border-radius: 10px; background: rgb(var(--paper)); border: 1px solid rgb(var(--line)); font-size: 0.92rem; }
+.lp2-tick { display: inline-flex; height: 1.4rem; width: 1.4rem; align-items: center; justify-content: center; border-radius: 999px; background: #16a34a; color: #fff; }
+.lp2-tick-wait { background: transparent; border: 2px dashed rgb(var(--line-strong)); }
+
+/* Cards / grids */
+.lp2-grid3, .lp2-grid2 { display: grid; gap: 1rem; margin-top: 2.5rem; }
+@media (min-width: 720px) { .lp2-grid2 { grid-template-columns: repeat(2, 1fr); } .lp2-grid3 { grid-template-columns: repeat(2, 1fr); } }
+@media (min-width: 1000px) { .lp2-grid3 { grid-template-columns: repeat(3, 1fr); } }
+.lp2-section > .lp2-grid3:first-of-type { margin-top: 5rem; }
+.lp2-card { border-radius: 16px; padding: 1.7rem; background: rgb(var(--paper)); border: 1px solid rgb(var(--line)); transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease; }
+.lp2-card:hover { transform: translateY(-3px); border-color: rgb(var(--line-strong)); box-shadow: 0 14px 40px rgba(16, 24, 40, 0.08); }
+.lp2-card h3 { margin: 1rem 0 0; font-size: 1.1rem; font-weight: 600; }
+.lp2-card p { margin: 0.6rem 0 0; font-size: 0.94rem; line-height: 1.65; color: rgb(var(--ink-secondary)); }
+.lp2-card-accent { background: linear-gradient(160deg, rgb(var(--brand) / 0.08), rgb(var(--paper))); border-color: rgb(var(--brand) / 0.35); }
+.lp2-icon { display: inline-flex; height: 2.6rem; width: 2.6rem; align-items: center; justify-content: center; border-radius: 12px; color: rgb(var(--brand)); background: rgb(var(--brand) / 0.1); }
+.lp2-link { display: inline-flex; align-items: center; gap: 0.4rem; margin-top: 1rem; font-weight: 600; color: rgb(var(--brand)); }
+.lp2-num { display: flex; height: 2.4rem; width: 2.4rem; align-items: center; justify-content: center; border-radius: 999px; font-weight: 700; color: #fff; background: #111827; }
+.lp2-steps3 { grid-template-columns: 1fr; }
+@media (min-width: 900px) { .lp2-steps3 { grid-template-columns: repeat(3, 1fr); } }
+.lp2-tiles { display: grid; gap: 0.75rem; margin-top: 2rem; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 720px) { .lp2-tiles { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1000px) { .lp2-tiles { grid-template-columns: repeat(6, 1fr); } }
+.lp2-tile { display: flex; flex-direction: column; gap: 0.35rem; border-radius: 14px; padding: 1.1rem; text-decoration: none; background: rgb(var(--paper)); border: 1px solid rgb(var(--line)); transition: transform 160ms ease, border-color 160ms ease; }
+.lp2-tile:hover { transform: translateY(-2px); border-color: rgb(var(--brand)); text-decoration: none; }
+.lp2-tile strong { font-weight: 600; }
+.lp2-tile span { font-size: 0.85rem; color: rgb(var(--ink-secondary)); }
+
+/* Dark story band + closing band */
+.lp2-dark { margin-top: 6rem; background: linear-gradient(135deg, #0a1430, #101e4a); padding: 5.5rem 0; }
+.lp2-story { display: grid; gap: 3rem; align-items: center; }
+@media (min-width: 900px) { .lp2-story { grid-template-columns: 1fr 1fr; gap: 5rem; } }
+.lp2-story-card { border-radius: 18px; padding: 1.8rem; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); }
+.lp2-story-card h3 { margin: 0; font-size: 1.3rem; color: #fff; font-weight: 600; }
+.lp2-story-card p { margin: 0.9rem 0 0; font-size: 0.95rem; line-height: 1.7; color: #b6c4e2; }
+.lp2-story-card strong { color: #fff; }
+.lp2-story-card .mono { color: #bfe0ff; }
+.lp2-final { margin-top: 6rem; background: #f6f5f2; padding: 6rem 0; border-top: 1px solid rgb(var(--line)); margin-bottom: -4rem; }
+[data-theme="dark"] .lp2-final { background: rgb(var(--surface)); }
+.lp2-final-inner { text-align: center; }
+.lp2-final h2 { margin: 0; font-size: clamp(2rem, 4.6vw, 3.4rem); letter-spacing: -0.03em; line-height: 1.08; font-weight: 600; }
+.lp2-final p { margin: 1.2rem auto 0; max-width: 54ch; font-size: 1.05rem; line-height: 1.65; color: rgb(var(--ink-secondary)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes lp2-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(234, 179, 8, 0.55); } 50% { box-shadow: 0 0 0 6px rgba(234, 179, 8, 0); } }
+  @keyframes lp2-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  .lp2-step-pulse { animation: lp2-pulse 1.8s ease-out infinite; }
+  .reveal-visible .lp2-bar i { transform-origin: left; animation: lp2-grow 900ms cubic-bezier(0.16, 1, 0.3, 1) both; }
+}
+
+/* ═════════════ Design system v2 — in-app surfaces ═════════════
+   One refinement layer over the shared primitives (.card, table.data, .btn, .field, .notice,
+   headings) so every tool page gets the same spacing, radius, type scale and states without
+   per-page edits. Inside @layer components so Tailwind utilities on individual elements still win. */
+@layer components {
+  .eng-page {
+    margin: 0 auto;
+    max-width: 1320px;
+    padding: 1.25rem 1.25rem 4rem;
+  }
+  @media (min-width: 900px) {
+    .eng-page {
+      padding: 1.5rem 2.5rem 5rem;
+    }
+  }
+  .eng-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+    font-size: 0.8rem;
+    color: rgb(var(--ink-muted));
+  }
+  .eng-crumbs a {
+    color: rgb(var(--ink-secondary));
+  }
+  .eng-crumbs span:last-child {
+    color: rgb(var(--ink));
+    font-weight: 500;
+  }
+
+  .eng-page h1 {
+    font-size: 1.75rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .eng-page h2 {
+    font-size: 1.2rem;
+    line-height: 1.3;
+    letter-spacing: -0.01em;
+  }
+  .eng-page h3 {
+    font-size: 1rem;
+  }
+  .eng-page .lede,
+  .eng-page .muted {
+    line-height: 1.6;
+  }
+  .eng-page .lede {
+    font-size: 0.9rem;
+    margin-top: 0.4rem;
+  }
+  .eng-page .panel-stack {
+    gap: 2.25rem;
+  }
+  /* Every panel section reads as a section: spacing above and a hairline between neighbours. */
+  .eng-page .panel-stack > section + section {
+    border-top: 1px solid rgb(var(--line));
+    padding-top: 2rem;
+  }
+
+  .eng-page .card,
+  .card {
+    border-radius: 12px;
+    border-color: rgb(var(--line));
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .eng-page .card:hover,
+  .card:hover {
+    box-shadow: 0 6px 24px rgba(16, 24, 40, 0.08);
+    border-color: rgb(var(--line-strong));
+  }
+
+  /* Tables: a contained surface with a quiet header — scannable, not a wall of text. */
+  .eng-page table.data {
+    border-collapse: separate;
+    border-spacing: 0;
+    border: 1px solid rgb(var(--line));
+    border-radius: 12px;
+    overflow: hidden;
+    background: rgb(var(--paper));
+  }
+  .eng-page table.data thead th {
+    background: rgb(var(--surface));
+    padding: 0.65rem 0.9rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.06em;
+  }
+  .eng-page table.data tbody td {
+    padding: 0.8rem 0.9rem;
+  }
+  .eng-page table.data tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .btn {
+    border-radius: 8px;
+    padding: 0.5rem 1rem;
+    transition: background 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+  }
+  .btn:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+  .btn-primary {
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.15);
+  }
+  input.field,
+  textarea.field,
+  select.field {
+    border-radius: 8px;
+    padding: 0.55rem 0.8rem;
+  }
+  input.field:focus,
+  textarea.field:focus,
+  select.field:focus {
+    border-color: rgb(var(--brand));
+    box-shadow: 0 0 0 3px rgb(var(--brand) / 0.18);
+    --tw-ring-shadow: 0 0 #0000;
+  }
+  .notice {
+    border-radius: 10px;
+    padding: 0.85rem 1rem;
+    line-height: 1.55;
+  }
+  .notice.error,
+  .notice.warn {
+    border-left-width: 4px;
+  }
+  .eng-page input[type="checkbox"] {
+    accent-color: rgb(var(--btn-bg));
+  }
+}
+
+.public-nav { display: none; margin-left: 1.5rem; gap: 1.4rem; font-size: 0.88rem; }
+@media (min-width: 720px) { .public-nav { display: flex; } }
+.public-nav a { color: rgb(var(--ink-secondary)); text-decoration: none; }
+.public-nav a:hover { color: rgb(var(--ink)); }
+
+/* Native file picker button, matched to .btn so uploads don't look like a different app. */
+.eng-page input[type="file"] { font-size: 0.875rem; color: rgb(var(--ink-secondary)); }
+.eng-page input[type="file"]::file-selector-button {
+  margin-right: 0.75rem; cursor: pointer; border-radius: 8px; padding: 0.45rem 0.9rem;
+  font-size: 0.875rem; font-weight: 500; color: rgb(var(--ink));
+  background: rgb(var(--paper)); border: 1px solid rgb(var(--line-strong));
+}
+.eng-page input[type="file"]::file-selector-button:hover { background: rgb(var(--surface)); }
+
+/* ═════════ Top bar v2 — larger brand, flat search, ghost actions, clearer icons ═════════ */
+.topbar { height: 56px; }
+.topbar .shell { gap: 0.5rem; padding-left: 1rem; padding-right: 1rem; }
+.topbar-collapse-btn, .topbar-menu-btn {
+  height: 38px; width: 38px; border-radius: 10px; color: rgb(var(--ink-secondary));
+  transition: background 140ms ease, color 140ms ease;
+}
+.topbar-collapse-btn:hover, .topbar-menu-btn:hover { background: rgb(var(--surface)); color: rgb(var(--ink)); }
+
+/* Search: no outline box — a quiet, wide, flat control that warms up on hover/focus. */
+.command-trigger {
+  flex: 1 1 320px; max-width: 640px; height: 40px; margin-left: 0.75rem;
+  border: 0; border-radius: 10px; background: transparent; box-shadow: none;
+  padding: 0 0.75rem; font-size: 0.95rem; color: rgb(var(--ink-muted));
+  transition: background 140ms ease, color 140ms ease;
+}
+.command-trigger:hover { background: rgb(var(--surface)); color: rgb(var(--ink-secondary)); box-shadow: none; }
+.command-trigger:focus-visible { background: rgb(var(--surface)); }
+.command-trigger > svg { width: 18px; height: 18px; }
+.command-trigger .kbd { background: transparent; border: 0; font-size: 0.75rem; color: rgb(var(--ink-muted)); letter-spacing: 0.02em; }
+
+/* Ray: a ghost action, not a boxed button. */
+.workspace-ray-toggle, .topbar .workspace-ray-toggle {
+  border: 0; background: transparent; border-radius: 10px; padding: 0.45rem 0.75rem;
+  font-size: 0.92rem; font-weight: 500; color: rgb(var(--ink));
+  transition: background 140ms ease;
+}
+.workspace-ray-toggle:hover { background: rgb(var(--surface)); }
+.workspace-ray-toggle-active { background: rgb(var(--brand) / 0.1); color: rgb(var(--brand)); border-color: transparent; }
+
+/* ═════════ Dashboards — KPI strip + animated charts (dash-*) ═════════ */
+.dash { display: grid; gap: 1.25rem; }
+.dash-kpis { display: grid; gap: 0.9rem; grid-template-columns: repeat(2, 1fr); }
+@media (min-width: 900px) { .dash-kpis { grid-template-columns: repeat(5, 1fr); } }
+.dash-kpi {
+  position: relative; overflow: hidden; border-radius: 16px; padding: 1.1rem 1.2rem;
+  background: linear-gradient(160deg, rgb(var(--brand) / 0.08), rgb(var(--paper)) 70%);
+  border: 1px solid rgb(var(--line));
+}
+.dash-kpi::after {
+  content: ""; position: absolute; right: -2rem; top: -2rem; width: 6rem; height: 6rem; border-radius: 999px;
+  background: radial-gradient(closest-side, rgb(var(--brand) / 0.18), transparent);
+}
+.dash-kpi-value { font-size: 2rem; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dash-kpi-label { margin-top: 0.3rem; font-size: 0.8rem; color: rgb(var(--ink-secondary)); }
+.dash-grid { display: grid; gap: 1.25rem; grid-template-columns: 1fr; }
+@media (min-width: 1000px) { .dash-grid { grid-template-columns: repeat(2, 1fr); } .dash-wide { grid-column: 1 / -1; } }
+.dash-card { border-radius: 16px; padding: 1.3rem 1.4rem; background: rgb(var(--paper)); border: 1px solid rgb(var(--line)); }
+.dash-card h3 { margin: 0 0 1rem; font-size: 1rem; }
+.dash-legend { display: flex; gap: 1rem; font-size: 0.78rem; color: rgb(var(--ink-secondary)); margin-bottom: 0.5rem; }
+.dash-dot { display: inline-block; width: 9px; height: 9px; border-radius: 999px; margin-right: 0.35rem; }
+.dash-dot-brand { background: rgb(var(--brand)); }
+.dash-dot-risk { background: rgb(var(--risk-high)); }
+.dash-chart { width: 100%; height: 200px; overflow: visible; }
+.dash-grid-line { stroke: rgb(var(--line)); stroke-width: 1; stroke-dasharray: 3 4; vector-effect: non-scaling-stroke; }
+.dash-line { fill: none; stroke: rgb(var(--brand)); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; stroke-dasharray: 1; }
+.dash-line-risk { stroke: rgb(var(--risk-high)); stroke-width: 2; }
+.dash-point { fill: rgb(var(--paper)); stroke: rgb(var(--brand)); stroke-width: 2; vector-effect: non-scaling-stroke; }
+.dash-axis { display: flex; justify-content: space-between; margin-top: 0.4rem; font-size: 0.72rem; color: rgb(var(--ink-muted)); }
+.dash-heat { display: grid; gap: 4px; font-size: 0.85rem; }
+.dash-heat-row { display: grid; grid-template-columns: minmax(8rem, 1.6fr) repeat(4, 1fr); gap: 4px; align-items: stretch; }
+.dash-heat-head { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.06em; color: rgb(var(--ink-muted)); }
+.dash-heat-head span:not(:first-child) { text-align: center; }
+.dash-heat-type { display: flex; align-items: center; text-transform: capitalize; }
+.dash-heat-cell { display: flex; align-items: center; justify-content: center; min-height: 2.4rem; border-radius: 8px; background: rgb(var(--surface)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.dash-bars { display: grid; gap: 0.7rem; margin: 0; padding: 0; list-style: none; }
+.dash-bars li { display: grid; grid-template-columns: minmax(6rem, 10rem) 1fr 2.2rem auto; gap: 0.7rem; align-items: center; font-size: 0.88rem; }
+.dash-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dash-bar-track { height: 10px; border-radius: 999px; background: rgb(var(--surface)); overflow: hidden; }
+.dash-bar-track i { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, rgb(var(--brand)), #6d5ce8); transform-origin: left; }
+.dash-bar-num { text-align: right; font-variant-numeric: tabular-nums; color: rgb(var(--ink-secondary)); }
+.dash-badge { border-radius: 999px; padding: 0.1rem 0.55rem; font-size: 0.7rem; font-weight: 600; color: rgb(var(--risk-high)); background: rgb(var(--risk-high) / 0.12); }
+.dash-links { margin-top: 1rem; display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.dash-links h4 { width: 100%; font-size: 0.8rem; color: rgb(var(--ink-secondary)); }
+.dash-chip { border-radius: 999px; padding: 0.25rem 0.7rem; font-size: 0.8rem; background: rgb(var(--surface)); border: 1px solid rgb(var(--line)); }
+.dash-findings { display: grid; gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+.dash-findings li { display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 0.9rem; border-radius: 12px; border: 1px solid rgb(var(--line)); background: rgb(var(--paper)); }
+.dash-finding-title { flex: 1; font-size: 0.9rem; }
+.dash-status { font-size: 0.75rem; text-transform: capitalize; color: rgb(var(--ink-secondary)); border-radius: 999px; padding: 0.15rem 0.6rem; background: rgb(var(--surface)); }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes dash-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes dash-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes dash-fade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes dash-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+  @keyframes dash-pop { from { opacity: 0; transform: scale(0.6); } to { opacity: 1; transform: none; } }
+  .dash-kpi { animation: dash-rise 600ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(var(--i, 0) * 70ms); }
+  .dash-card { animation: dash-rise 700ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: 200ms; }
+  .dash-line { stroke-dashoffset: 1; animation: dash-draw 1400ms cubic-bezier(0.65, 0, 0.35, 1) 350ms forwards; }
+  .dash-area { animation: dash-fade 1200ms ease 900ms both; }
+  .dash-point { animation: dash-pop 400ms ease 1500ms both; transform-box: fill-box; transform-origin: center; }
+  .dash-bar-track i { animation: dash-grow 900ms cubic-bezier(0.16, 1, 0.3, 1) both; animation-delay: calc(450ms + var(--i, 0) * 90ms); }
+  .dash-heat-cell { animation: dash-pop 450ms ease both; animation-delay: calc(400ms + var(--d, 0ms)); }
+  .dash-findings li { animation: dash-rise 500ms ease both; animation-delay: calc(500ms + var(--i, 0) * 80ms); }
+}
+@media (prefers-reduced-motion: reduce) { .dash-line { stroke-dashoffset: 0; } }
+
+/* ═════════ Landing: 3D scene (tilt + depth layers + perspective floor) ═════════ */
+.lp2-scene { perspective: 1400px; position: relative; padding: 1.5rem 0; }
+.lp2-tilt {
+  --rx: 0deg; --ry: 0deg; position: relative; transform-style: preserve-3d;
+  transform: rotateX(var(--rx)) rotateY(var(--ry)); transition: transform 220ms ease-out;
+}
+.lp2-tilt .lp2-product { transform: translateZ(0); }
+.lp2-float {
+  position: absolute; z-index: 3; display: inline-flex; align-items: center; gap: 0.45rem;
+  border-radius: 12px; padding: 0.6rem 0.85rem; font-size: 0.82rem; font-weight: 600;
+  background: rgb(var(--paper)); color: rgb(var(--ink)); border: 1px solid rgb(var(--line));
+  box-shadow: 0 18px 40px rgba(16, 24, 40, 0.16); white-space: nowrap;
+}
+.lp2-float svg { color: rgb(var(--brand)); }
+.lp2-float-amount { font-variant-numeric: tabular-nums; color: #15803d; }
+.lp2-float-a { top: -1.7rem; left: -1.8rem; transform: translateZ(90px); }
+.lp2-float-b { bottom: -1.3rem; right: 1.2rem; transform: translateZ(120px); }
+.lp2-float-c { top: 42%; left: -2.6rem; transform: translateZ(70px); }
+@media (max-width: 959px) { .lp2-float-a { left: 0; } .lp2-float-b { right: 0; } }
+
+/* Perspective floor: a receding grid under the hero that slowly scrolls toward the viewer. */
+.lp2-hero { position: relative; overflow: hidden; }
+.lp2-hero::before {
+  content: ""; position: absolute; left: -20%; right: -20%; bottom: -2px; height: 55%;
+  background-image:
+    linear-gradient(rgb(var(--brand) / 0.16) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(var(--brand) / 0.16) 1px, transparent 1px);
+  background-size: 56px 56px; transform: perspective(520px) rotateX(62deg); transform-origin: bottom;
+  mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  -webkit-mask-image: linear-gradient(to top, #000 10%, transparent 85%);
+  pointer-events: none;
+}
+.lp2-hero > * { position: relative; z-index: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes lp2-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -9px; } }
+  @keyframes lp2-floor { to { background-position: 0 56px, 0 0; } }
+  .lp2-float-a { animation: lp2-bob 5.5s ease-in-out infinite; }
+  .lp2-float-b { animation: lp2-bob 6.5s ease-in-out 0.8s infinite; }
+  .lp2-float-c { animation: lp2-bob 7s ease-in-out 1.6s infinite; }
+  .lp2-hero::before { animation: lp2-floor 3.2s linear infinite; }
+  .lp2-product { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) { .lp2-tilt { transform: none !important; } }
+
+/* ═════════ Bare form controls inside engagement pages ═════════
+   Most panels render plain <label>/<input>/<button>/<fieldset>. These :where() rules give every one
+   of them the design-system look at zero specificity, so anything with a class (.btn, .field,
+   utilities) still wins and nothing already styled changes. */
+@layer components {
+  :where(.eng-page) :where(form:not([class])) { display: grid; gap: 1rem; max-width: 46rem; }
+  :where(.eng-page) :where(form:not([class]) > h3, form:not([class]) > h2) { margin: 0; }
+  :where(.eng-page) :where(label:not([class])) {
+    display: flex; flex-direction: column; gap: 0.35rem;
+    font-size: 0.85rem; font-weight: 500; color: rgb(var(--ink-secondary));
+  }
+  :where(.eng-page) :where(label:not([class]):has(> input[type="checkbox"], > input[type="radio"])) {
+    flex-direction: row; align-items: center; gap: 0.55rem;
+    font-weight: 400; font-size: 0.92rem; color: rgb(var(--ink)); cursor: pointer;
+  }
+  :where(.eng-page) :where(fieldset:not([class])) {
+    display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; margin: 0;
+    padding: 0.9rem 1.1rem 1rem; border: 1px solid rgb(var(--line)); border-radius: 12px;
+  }
+  :where(.eng-page) :where(fieldset:not([class]) > legend) {
+    padding: 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: rgb(var(--ink-secondary));
+  }
+  :where(.eng-page) :where(input:not([class]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select:not([class]), textarea:not([class])) {
+    width: 100%; max-width: 30rem; padding: 0.55rem 0.8rem; font: inherit; font-size: 0.92rem;
+    color: rgb(var(--ink)); background: rgb(var(--paper));
+    border: 1px solid rgb(var(--line-strong)); border-radius: 10px;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  :where(.eng-page) :where(textarea:not([class])) { min-height: 6rem; max-width: 46rem; resize: vertical; }
+  :where(.eng-page) :where(input:not([class]), select:not([class]), textarea:not([class])):focus {
+    outline: none; border-color: rgb(var(--brand)); box-shadow: 0 0 0 3px rgb(var(--brand) / 0.18);
+  }
+  :where(.eng-page) :where(input:not([class])::placeholder, textarea:not([class])::placeholder) { color: rgb(var(--ink-muted)); }
+  /* Primary action: a bare submit/standalone button. */
+  :where(.eng-page) :where(button:not([class])) {
+    justify-self: start; padding: 0.55rem 1.1rem; font: inherit; font-size: 0.9rem; font-weight: 600;
+    color: #fff; background: rgb(var(--brand)); border: 0; border-radius: 10px; cursor: pointer;
+    transition: filter 140ms ease, transform 140ms ease;
+  }
+  :where(.eng-page) :where(button:not([class]):hover:not(:disabled)) { filter: brightness(1.08); }
+  :where(.eng-page) :where(button:not([class]):active:not(:disabled)) { transform: translateY(1px); }
+  :where(.eng-page) :where(button:not([class]):disabled) { opacity: 0.45; cursor: not-allowed; }
+  /* Row actions inside tables read as quiet text actions, not a wall of filled buttons. */
+  :where(.eng-page) :where(td button:not([class]), li button:not([class])) {
+    padding: 0.2rem 0.55rem; font-size: 0.82rem; font-weight: 500;
+    color: rgb(var(--brand)); background: transparent; border-radius: 8px;
+  }
+  :where(.eng-page) :where(td button:not([class]):hover:not(:disabled), li button:not([class]):hover:not(:disabled)) {
+    filter: none; background: rgb(var(--brand) / 0.1);
+  }
+}
+
+/* ═════════ Knowledge graph 3D (kg3d-*) ═════════ */
+.kg3d { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+@media (min-width: 1000px) { .kg3d { grid-template-columns: minmax(0, 1fr) 15rem; } }
+.kg3d-stage {
+  position: relative; overflow: hidden; border-radius: 18px; border: 1px solid rgb(var(--line));
+  background:
+    radial-gradient(60% 70% at 50% 45%, rgb(var(--brand) / 0.10), transparent 70%),
+    radial-gradient(40% 40% at 85% 15%, rgb(139 92 246 / 0.10), transparent 70%),
+    rgb(var(--surface));
+}
+.kg3d-stage::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+  background-image: radial-gradient(rgb(var(--ink) / 0.09) 1px, transparent 1px); background-size: 26px 26px;
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 78%);
+}
+.kg3d-stage canvas { position: relative; display: block; }
+.kg3d-controls { position: absolute; right: 0.75rem; top: 0.75rem; display: grid; gap: 0.35rem; }
+.kg3d-controls button {
+  width: 34px; height: 34px; border-radius: 10px; font-size: 1rem; line-height: 1; cursor: pointer;
+  color: rgb(var(--ink)); background: rgb(var(--paper) / 0.9); border: 1px solid rgb(var(--line));
+  backdrop-filter: blur(6px); transition: background 140ms ease, transform 140ms ease;
+}
+.kg3d-controls button:hover { background: rgb(var(--paper)); transform: translateY(-1px); }
+.kg3d-hint { position: absolute; left: 1rem; bottom: 0.7rem; margin: 0; font-size: 0.74rem; color: rgb(var(--ink-muted)); }
+.kg3d-tip {
+  position: absolute; left: 1rem; top: 1rem; display: grid; gap: 0.1rem; max-width: 18rem; padding: 0.6rem 0.8rem;
+  border-radius: 12px; font-size: 0.8rem; background: rgb(var(--paper) / 0.95); border: 1px solid rgb(var(--line));
+  box-shadow: 0 10px 30px rgba(16, 24, 40, 0.12); pointer-events: none;
+}
+.kg3d-tip span { color: rgb(var(--ink-secondary)); text-transform: capitalize; }
+.kg3d-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.kg3d-chip {
+  display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.8rem; border-radius: 999px; cursor: pointer;
+  font-size: 0.85rem; color: rgb(var(--ink-secondary)); background: rgb(var(--paper)); border: 1px solid rgb(var(--line));
+  opacity: 0.6; transition: opacity 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.kg3d-chip i, .kg3d-item i { display: inline-block; width: 10px; height: 10px; border-radius: 999px; flex-shrink: 0; }
+.kg3d-chip span { color: rgb(var(--ink-muted)); font-variant-numeric: tabular-nums; }
+.kg3d-chip-on { opacity: 1; color: rgb(var(--ink)); border-color: rgb(var(--line-strong)); }
+.kg3d-source { margin-left: auto; font-size: 0.78rem; }
+.kg3d-list { display: grid; gap: 0.6rem; align-content: start; max-height: 560px; }
+.kg3d-list ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; overflow-y: auto; max-height: 500px; }
+.kg3d-item {
+  display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.4rem 0.6rem; border-radius: 8px; cursor: pointer;
+  text-align: left; font-size: 0.85rem; color: rgb(var(--ink)); background: transparent; border: 0;
+}
+.kg3d-item:hover { background: rgb(var(--surface)); }
+.kg3d-item-on { background: rgb(var(--brand) / 0.12); }
+.kg3d-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kg3d-item em { font-style: normal; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; color: rgb(var(--risk-high)); }

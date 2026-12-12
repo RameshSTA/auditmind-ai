@@ -87,7 +87,10 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
     async with admin_engine.begin() as conn:
         await conn.execute(text("DELETE FROM kg.entity_resolution_map"))
         await conn.execute(text("DELETE FROM kg.entity_candidates"))
-        await conn.execute(text("DELETE FROM risk.transactions"))
+        await conn.execute(text("TRUNCATE risk.transactions CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE entra_object_id = :oid"),
@@ -136,9 +139,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -151,9 +152,7 @@ def client(
     )
     monkeypatch.setenv("AUDITMIND_NEO4J_URI", os.environ["AUDITMIND_NEO4J_URI"])
     monkeypatch.setenv("AUDITMIND_NEO4J_USER", os.environ.get("AUDITMIND_NEO4J_USER", "neo4j"))
-    monkeypatch.setenv(
-        "AUDITMIND_NEO4J_PASSWORD", os.environ.get("AUDITMIND_NEO4J_PASSWORD", "")
-    )
+    monkeypatch.setenv("AUDITMIND_NEO4J_PASSWORD", os.environ.get("AUDITMIND_NEO4J_PASSWORD", ""))
     monkeypatch.setenv("AUDITMIND_BLOB_STORAGE_ROOT", str(tmp_path / "blobs"))
     get_settings.cache_clear()
 
@@ -223,9 +222,7 @@ def test_resolve_vendors_is_idempotent(
     headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
     _import_transaction(client, headers, engagement_id, "Acme Corp", "100.00")
 
-    first = client.post(
-        f"/v1/engagements/{engagement_id}/knowledge-graph/resolve", headers=headers
-    )
+    first = client.post(f"/v1/engagements/{engagement_id}/knowledge-graph/resolve", headers=headers)
     second = client.post(
         f"/v1/engagements/{engagement_id}/knowledge-graph/resolve", headers=headers
     )
@@ -300,3 +297,88 @@ def test_non_member_cannot_resolve_vendors(
     )
 
     assert response.status_code == 403
+
+
+def test_get_graph_returns_vendor_and_transaction_nodes_from_real_data(
+    client: TestClient, rsa_keypair: KeyMaterial, seeded_engagement: dict[str, str]
+) -> None:
+    engagement_id = seeded_engagement["engagement"]
+    headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
+    _import_transaction(client, headers, engagement_id, "Acme Corp", "100.00")
+    _import_transaction(client, headers, engagement_id, "acme corp", "150.00")
+    client.post(f"/v1/engagements/{engagement_id}/knowledge-graph/resolve", headers=headers)
+
+    response = client.get(f"/v1/engagements/{engagement_id}/knowledge-graph/graph", headers=headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["source"] == "neo4j"
+    assert body["truncated"] is False
+    nodes = {node["id"]: node for node in body["nodes"]}
+    assert len(nodes) == 3  # one vendor + two transactions, nothing invented
+    vendor = next(node for node in body["nodes"] if node["type"] == "vendor")
+    assert vendor["label"] == "Acme Corp"
+    assert vendor["detail"]["transaction_count"] == "2"
+    assert len([node for node in body["nodes"] if node["type"] == "transaction"]) == 2
+    paid = [edge for edge in body["edges"] if edge["label"] == "paid"]
+    assert len(paid) == 2
+    assert all(edge["target"] == vendor["id"] for edge in paid)
+
+
+def test_get_graph_empty_engagement_returns_an_empty_graph(
+    client: TestClient, rsa_keypair: KeyMaterial, seeded_engagement: dict[str, str]
+) -> None:
+    engagement_id = seeded_engagement["engagement"]
+    headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
+
+    response = client.get(f"/v1/engagements/{engagement_id}/knowledge-graph/graph", headers=headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["nodes"] == []
+    assert body["edges"] == []
+    assert body["total_nodes"] == 0
+
+
+def test_get_graph_forbidden_for_non_member(
+    client: TestClient, rsa_keypair: KeyMaterial, seeded_engagement: dict[str, str]
+) -> None:
+    other_engagement_id = seeded_engagement["other_engagement"]
+    headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
+
+    response = client.get(
+        f"/v1/engagements/{other_engagement_id}/knowledge-graph/graph", headers=headers
+    )
+
+    assert response.status_code == 403
+
+
+def test_get_graph_rejects_an_out_of_range_limit(
+    client: TestClient, rsa_keypair: KeyMaterial, seeded_engagement: dict[str, str]
+) -> None:
+    engagement_id = seeded_engagement["engagement"]
+    headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
+
+    response = client.get(
+        f"/v1/engagements/{engagement_id}/knowledge-graph/graph?limit=201", headers=headers
+    )
+
+    assert response.status_code == 422
+
+
+def test_run_graph_tests_succeeds_with_imported_transactions_resolved_or_not(
+    client: TestClient, rsa_keypair: KeyMaterial, seeded_engagement: dict[str, str]
+) -> None:
+    """Regression: the Postgres fallback aggregated ``min(uuid)``, which PostgreSQL lacks, so
+    "Run graph tests" returned HTTP 500 as soon as an engagement had any transactions."""
+    engagement_id = seeded_engagement["engagement"]
+    headers = _auth_header(rsa_keypair, seeded_engagement["member_entra_oid"])
+    _import_transaction(client, headers, engagement_id, "Acme Corp", "100.00")
+    url = f"/v1/engagements/{engagement_id}/knowledge-graph/tests/run"
+
+    before_resolve = client.post(url, headers=headers, json={})
+    client.post(f"/v1/engagements/{engagement_id}/knowledge-graph/resolve", headers=headers)
+    after_resolve = client.post(url, headers=headers, json={})
+
+    assert before_resolve.status_code == 200, before_resolve.text
+    assert after_resolve.status_code == 200, after_resolve.text

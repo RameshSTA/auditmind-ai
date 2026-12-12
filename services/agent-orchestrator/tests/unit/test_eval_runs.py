@@ -32,6 +32,7 @@ class FakeEvalRunRepository:
             pass_count=run.pass_count,
             aggregate=run.aggregate,
             created_by=run.created_by,
+            model_alias=run.model_alias,
         )
         self._next_id += 1
         self._runs[stored.id] = stored
@@ -174,7 +175,13 @@ class _UnconfiguredLlmClient:
     """An LLM client whose provider has no key — raises exactly like the real gateway adapter."""
 
     async def complete(
-        self, *, messages: list[PromptMessage], model: str, max_tokens: int = 1024
+        self,
+        *,
+        messages: list[PromptMessage],
+        model: str,
+        max_tokens: int = 1024,
+        temperature: float | None = None,
+        residency: str | None = None,
     ) -> object:
         raise LlmProviderNotConfiguredError("No AGENT_LLM_API_KEY is set in the environment.")
 
@@ -214,3 +221,121 @@ async def test_run_is_persisted_and_listable() -> None:
     assert [r.id for r in await service.list_runs("e1")] == [run.id]
     assert await service.list_runs("other-engagement") == []
     assert await service.get_run("eval-does-not-exist") is None
+
+
+def test_summarize_eval_runs_by_model_groups_and_averages() -> None:
+    """The A/B surface: runs group by the model they measured, with per-model pass rates and
+    standing metrics; unlabelled (pre-Wave-1) runs group separately; unmeasured metrics are
+    None, never zero."""
+    from agent_orchestrator.application.eval_service import summarize_eval_runs_by_model
+
+    runs = [
+        EvalRun(
+            id="r1",
+            engagement_id="e1",
+            status="completed",
+            case_count=8,
+            pass_count=8,
+            aggregate={
+                "citation_precision": 0.9,
+                "citation_recall": 0.8,
+                "abstention_rate": 1.0,
+                "cost_per_task_usd": 0.01,
+                "latency_p50_ms": 100.0,
+                "latency_p95_ms": 200.0,
+            },
+            model_alias="audit-primary",
+        ),
+        EvalRun(
+            id="r2",
+            engagement_id="e1",
+            status="completed",
+            case_count=8,
+            pass_count=6,
+            aggregate={
+                "citation_precision": 0.7,
+                "citation_recall": 0.6,
+                "abstention_rate": 0.5,
+                "cost_per_task_usd": 0.001,
+                "latency_p50_ms": 50.0,
+                "latency_p95_ms": 90.0,
+            },
+            model_alias="audit-cheap",
+        ),
+        EvalRun(
+            id="r3",
+            engagement_id="e1",
+            status="completed",
+            case_count=4,
+            pass_count=4,
+            aggregate={"mean_coverage": 0.9},
+            model_alias=None,
+        ),
+    ]
+    summaries = summarize_eval_runs_by_model(runs)
+    assert [s["model_alias"] for s in summaries] == [
+        "audit-cheap",
+        "audit-primary",
+        "unlabelled",
+    ]
+    primary = summaries[1]
+    assert primary["pass_rate"] == 1.0
+    assert primary["citation_precision"] == 0.9
+    assert primary["abstention_rate"] == 1.0
+    assert primary["mean_cost_per_task_usd"] == 0.01
+    assert primary["latency_p95_ms"] == 200.0
+    cheap = summaries[0]
+    assert cheap["pass_rate"] == 0.75
+    assert cheap["mean_cost_per_task_usd"] == 0.001
+    unlabelled = summaries[2]
+    assert unlabelled["citation_precision"] is None
+    assert unlabelled["mean_citation_coverage"] == 0.9
+    assert summarize_eval_runs_by_model([]) == []
+
+
+async def test_judge_accepts_strict_json_and_rejects_malformed_json() -> None:
+    """The Wave 1 judge contract: strict JSON ``{"score", "reason"}`` is validated server-side
+    (never trusted raw); a malformed-JSON judge is *unavailable*, not a 0.0 — 0.0 means
+    "unsupported", and an unparseable response is not evidence of that."""
+    from agent_orchestrator.application.eval_service import EvalCase, EvalRunService
+
+    repository = FakeEvalRunRepository()
+    case = EvalCase(
+        answer="The total was $2,321.70 [chunk:c-meridian].",
+        passages=[
+            RetrievedChunk(
+                chunk_id="c-meridian",
+                document_id="d1",
+                text="Meridian invoice INV-10461 totals $2,321.70.",
+                rank=0.01,
+            )
+        ],
+    )
+
+    # The fake returns the scripted JSON judge response.
+    service = EvalRunService(
+        repository=repository,
+        llm_client=FakeLlmClient(
+            responses=['{"score": 0.9, "reason": "The total matches the passage."}']
+        ),
+    )
+    run = await service.run_evals(engagement_id="e1", cases=[case], created_by="u1")
+    assert run.aggregate["judge_available"] is True
+    assert run.aggregate["cases"][0]["judge_score"] == 0.9
+
+    # A judge that returns malformed JSON degrades to unavailable.
+    service = EvalRunService(
+        repository=repository,
+        llm_client=FakeLlmClient(responses=['{"score": 2.5, "reason": "x"}']),
+    )
+    run = await service.run_evals(engagement_id="e1", cases=[case], created_by="u1")
+    assert run.aggregate["judge_available"] is False
+    assert run.aggregate["cases"][0]["judge_score"] is None
+
+    # Legacy bare-number judge still scores (back-compat with the old prompt).
+    service = EvalRunService(
+        repository=repository,
+        llm_client=FakeLlmClient(responses=["Score: 0.75"]),
+    )
+    run = await service.run_evals(engagement_id="e1", cases=[case], created_by="u1")
+    assert run.aggregate["cases"][0]["judge_score"] == 0.75

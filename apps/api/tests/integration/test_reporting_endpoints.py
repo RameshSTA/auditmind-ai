@@ -165,14 +165,13 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
         await conn.execute(text("DELETE FROM reporting.reports"))
         await conn.execute(text("DELETE FROM reporting.finding_evidence"))
         await conn.execute(text("DELETE FROM reporting.findings"))
-        await conn.execute(text("DELETE FROM ingestion.chunks"))
-        await conn.execute(text("DELETE FROM ingestion.documents"))
+        await conn.execute(text("TRUNCATE ingestion.chunks, ingestion.documents CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
-            text(
-                "DELETE FROM identity.users WHERE entra_object_id IN "
-                "(:a, :b, :c, :d, :e)"
-            ),
+            text("DELETE FROM identity.users WHERE entra_object_id IN " "(:a, :b, :c, :d, :e)"),
             {
                 "a": oids["auditor_user"],
                 "b": oids["fraud_analyst_user"],
@@ -201,9 +200,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )
@@ -237,6 +234,13 @@ def client(
 
 def _auth_header(rsa_keypair: KeyMaterial, subject: str) -> dict[str, str]:
     token = make_token(rsa_keypair, subject=subject, roles=["Auditor"])
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _reviewer_header(rsa_keypair: KeyMaterial, ids: dict[str, str]) -> dict[str, str]:
+    """A second person who may disposition findings — four-eyes: an author cannot confirm or
+    reject their own finding."""
+    token = make_token(rsa_keypair, subject=ids["fraud_analyst_user"], roles=["FraudAnalyst"])
     return {"Authorization": f"Bearer {token}"}
 
 
@@ -308,7 +312,7 @@ def test_auditor_can_confirm_a_finding(
 
     response = client.post(
         f"/v1/engagements/{engagement_id}/findings/{created['id']}/confirm",
-        headers=auditor_headers,
+        headers=_reviewer_header(rsa_keypair, seeded_engagement),
     )
 
     assert response.status_code == 200
@@ -322,9 +326,7 @@ def test_compliance_manager_cannot_confirm_a_finding(
     Analyst only — Compliance Manager can author a draft but not disposition it."""
     engagement_id = seeded_engagement["engagement"]
     auditor_headers = _auth_header(rsa_keypair, seeded_engagement["auditor_user"])
-    compliance_headers = _auth_header(
-        rsa_keypair, seeded_engagement["compliance_manager_user"]
-    )
+    compliance_headers = _auth_header(rsa_keypair, seeded_engagement["compliance_manager_user"])
     created = client.post(
         f"/v1/engagements/{engagement_id}/findings",
         headers=auditor_headers,
@@ -350,11 +352,13 @@ def test_confirming_an_already_confirmed_finding_is_rejected(
         json={"title": "t", "description": "d", "severity": "medium"},
     ).json()
     client.post(
-        f"/v1/engagements/{engagement_id}/findings/{created['id']}/confirm", headers=headers
+        f"/v1/engagements/{engagement_id}/findings/{created['id']}/confirm",
+        headers=_reviewer_header(rsa_keypair, seeded_engagement),
     )
 
     response = client.post(
-        f"/v1/engagements/{engagement_id}/findings/{created['id']}/confirm", headers=headers
+        f"/v1/engagements/{engagement_id}/findings/{created['id']}/confirm",
+        headers=_reviewer_header(rsa_keypair, seeded_engagement),
     )
 
     assert response.status_code == 409
@@ -395,7 +399,7 @@ def test_rejecting_a_finding_with_a_reason_succeeds(
 
     response = client.post(
         f"/v1/engagements/{engagement_id}/findings/{created['id']}/reject",
-        headers=headers,
+        headers=_reviewer_header(rsa_keypair, seeded_engagement),
         json={"disposition_reason": "Not supported by the underlying evidence."},
     )
 
@@ -471,7 +475,16 @@ def test_generate_report_only_includes_confirmed_findings_end_to_end(
         json={"title": "will be confirmed", "description": "d", "severity": "high"},
     ).json()
     client.post(
-        f"/v1/engagements/{engagement_id}/findings/{to_confirm['id']}/confirm", headers=headers
+        f"/v1/engagements/{engagement_id}/findings/{to_confirm['id']}/confirm",
+        headers=_reviewer_header(rsa_keypair, seeded_engagement),
+    )
+
+    # Report generation is blocked while any finding is unsigned, so the draft must be dispositioned
+    # first (rejected here, by the second reviewer); a rejected finding never reaches the report.
+    client.post(
+        f"/v1/engagements/{engagement_id}/findings/{draft['id']}/reject",
+        headers=_reviewer_header(rsa_keypair, seeded_engagement),
+        json={"disposition_reason": "Out of scope for this report."},
     )
 
     response = client.post(f"/v1/engagements/{engagement_id}/reports", headers=headers)

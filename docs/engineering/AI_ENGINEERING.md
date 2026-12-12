@@ -25,8 +25,8 @@ credential comes from `AGENT_LLM_API_KEY` and is never written to the config.
 — a 9-role / 11-node graph (planner, specialists, evaluation, guardrails) with
 an explicit state object, retries, and checkpoints. The graph is the right shape
 for "gather evidence, draft a finding, get sign-off"; chat turns that need one
-decision go through the lighter `CopilotChatService` instead
-(`application/copilot_chat_service.py`), which makes exactly one router LLM call
+decision go through the lighter `RayChatService` instead
+(`application/ray_chat_service.py`), which makes exactly one router LLM call
 and then answers, invokes one direct action, or hands off to the full graph.
 
 **Checkpoints are durable:** `AsyncPostgresSaver` (`infrastructure/checkpointer.py`,
@@ -79,7 +79,7 @@ scanner regexes — no duplicated pattern lists):
 - The scan is a deterministic pattern check, not a classifier: PII outside
   these shapes is not caught, and the code says so.
 
-**Wiring that matters:** `CopilotChatService` previously forwarded raw input
+**Wiring that matters:** `RayChatService` previously forwarded raw input
 straight to the router LLM (the graph's `guardrail_in` only protects runs
 started via `start_run`). It now scans first: an injection hit persists the
 turn (marked `guardrail: injection_blocked`), returns a safe refusal, and never
@@ -117,13 +117,13 @@ is the most common eval mistake in RAG systems.
   would turn the ledger into fiction. With no price, cost is `None` (unknown),
   never 0.0. `total_cost_usd` returns `None` unless *every* recorded model has
   a price, so a partial total never silently understates spend.
-- Wired minimally into `CopilotChatService` via an optional `usage_ledger`
+- Wired minimally into `RayChatService` via an optional `usage_ledger`
   parameter (default `None`): each router LLM call is timed and recorded with
   the token counts from `ModelResponse`. Recording never changes routing,
   prompts, or the reply, and a ledger failure never fails the chat turn.
   Injection-blocked turns record nothing — the LLM was never called.
 
-**Status: DEMO, not REAL.** The ledger is in-memory and only covers Copilot's
+**Status: DEMO, not REAL.** The ledger is in-memory and only covers Ray's
 router call (not the graph's node calls). There is no `llm_usage` table, no
 endpoint, and no budget alert. Those are the next steps (see
 `LEARNING_ROADMAP.md`).

@@ -338,6 +338,23 @@ async def test_register_rejects_the_admin_role() -> None:
         )
 
 
+async def test_register_rejects_governance_roles() -> None:
+    """FIX 2: Compliance Manager and CAE are governance roles — they can add
+    members and approve reports — so they are granted by an existing
+    administrator, never self-claimed at signup. Only Auditor and Fraud
+    Analyst remain self-service."""
+    service, _, _ = _registration_service()
+
+    for role in (EngagementRole.COMPLIANCE_MANAGER, EngagementRole.CAE):
+        with pytest.raises(ValidationError, match="Role must be one of"):
+            await service.register(
+                email=f"{role.value.lower()}@example.com",
+                password="correct-horse-battery",
+                display_name=f"Would-be {role.value}",
+                role=role,
+            )
+
+
 async def test_register_rejects_a_duplicate_email() -> None:
     service, _, _ = _registration_service()
     await service.register(
@@ -352,7 +369,7 @@ async def test_register_rejects_a_duplicate_email() -> None:
             email="dup@example.com",
             password="another-password",
             display_name="Second",
-            role=EngagementRole.CAE,
+            role=EngagementRole.FRAUD_ANALYST,
         )
 
 

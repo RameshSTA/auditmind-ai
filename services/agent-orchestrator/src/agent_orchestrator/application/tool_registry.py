@@ -58,38 +58,38 @@ _REGISTRY: dict[str, ToolPermission] = {
         ),
         write=True,
     ),
-    # AI Copilot's direct-action dispatcher (application/copilot_chat_service.py) — a chat message
+    # Ray's direct-action dispatcher (application/ray_chat_service.py) — a chat message
     # that names one specific data operation rather than needing the full investigation pipeline.
     # All six wrap a confirmed, already-existing apps/api endpoint (infrastructure/api_client.py);
     # none of them invent a new capability on the apps/api side.
     "import_transactions": ToolPermission(
         tool_name="import_transactions",
-        allowed_agents=frozenset({AgentRole.COPILOT_ACTIONS.value}),
+        allowed_agents=frozenset({AgentRole.RAY_ACTIONS.value}),
         write=True,
     ),
     "run_risk_scan": ToolPermission(
         tool_name="run_risk_scan",
-        allowed_agents=frozenset({AgentRole.COPILOT_ACTIONS.value}),
+        allowed_agents=frozenset({AgentRole.RAY_ACTIONS.value}),
         write=True,
     ),
     "compute_risk_scores": ToolPermission(
         tool_name="compute_risk_scores",
-        allowed_agents=frozenset({AgentRole.COPILOT_ACTIONS.value}),
+        allowed_agents=frozenset({AgentRole.RAY_ACTIONS.value}),
         write=True,
     ),
     "resolve_vendors": ToolPermission(
         tool_name="resolve_vendors",
-        allowed_agents=frozenset({AgentRole.COPILOT_ACTIONS.value}),
+        allowed_agents=frozenset({AgentRole.RAY_ACTIONS.value}),
         write=True,
     ),
     "generate_report": ToolPermission(
         tool_name="generate_report",
-        allowed_agents=frozenset({AgentRole.COPILOT_ACTIONS.value}),
+        allowed_agents=frozenset({AgentRole.RAY_ACTIONS.value}),
         write=True,
     ),
     "generate_embeddings": ToolPermission(
         tool_name="generate_embeddings",
-        allowed_agents=frozenset({AgentRole.COPILOT_ACTIONS.value}),
+        allowed_agents=frozenset({AgentRole.RAY_ACTIONS.value}),
         write=True,
     ),
 }

@@ -30,3 +30,14 @@ class InvalidAnomalyTransitionError(AuditMindError):
     type_slug = "invalid-anomaly-transition"
     title = "Anomaly is not awaiting disposition"
     status_code = status.HTTP_409_CONFLICT
+
+
+class TransactionFileImportError(ValidationError):
+    """Raised for a single bad row (or an unreadable file) during CSV/XLSX
+    import — the same 422 as the shared ``ValidationError``. The service
+    catches the per-row form and records it as a ``RejectedFileRow`` instead
+    of failing the whole import; the file-level form (undecodable, unopenable)
+    fails the request outright."""
+
+    type_slug = "transaction-file-import"
+    title = "Transaction file could not be imported"

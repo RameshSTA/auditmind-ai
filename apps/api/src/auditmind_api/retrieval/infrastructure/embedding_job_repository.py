@@ -21,6 +21,8 @@ def _to_entity(model: EmbeddingJobModel) -> EmbeddingJob:
         error=model.error,
         created_at=model.created_at,
         finished_at=model.finished_at,
+        retry_count=model.retry_count,
+        next_attempt_at=model.next_attempt_at,
     )
 
 
@@ -36,6 +38,8 @@ class PostgresEmbeddingJobRepository:
             status=job.status.value,
             embedded_count=job.embedded_count,
             error=job.error,
+            retry_count=job.retry_count,
+            next_attempt_at=job.next_attempt_at,
         )
         self._session.add(model)
         await self._session.flush()
@@ -51,6 +55,8 @@ class PostgresEmbeddingJobRepository:
         model.embedded_count = job.embedded_count
         model.error = job.error
         model.finished_at = job.finished_at
+        model.retry_count = job.retry_count
+        model.next_attempt_at = job.next_attempt_at
         await self._session.flush()
         await self._session.refresh(model)
         return _to_entity(model)
@@ -66,6 +72,14 @@ class PostgresEmbeddingJobRepository:
         result = await self._session.execute(
             select(EmbeddingJobModel)
             .where(EmbeddingJobModel.document_id == document_id)
+            .order_by(EmbeddingJobModel.created_at.desc(), EmbeddingJobModel.id.desc())
+        )
+        return [_to_entity(m) for m in result.scalars().all()]
+
+    async def list_for_engagement(self, engagement_id: str) -> list[EmbeddingJob]:
+        result = await self._session.execute(
+            select(EmbeddingJobModel)
+            .where(EmbeddingJobModel.engagement_id == engagement_id)
             .order_by(EmbeddingJobModel.created_at.desc(), EmbeddingJobModel.id.desc())
         )
         return [_to_entity(m) for m in result.scalars().all()]

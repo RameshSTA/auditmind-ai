@@ -10,6 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auditmind_api.reporting.application.services import ReportingService
 from auditmind_api.reporting.infrastructure.audit_recorder import PostgresAuditTrailRecorder
 from auditmind_api.reporting.infrastructure.chunk_lookup import PostgresChunkLookup
+from auditmind_api.reporting.infrastructure.eval_summary_lookup import (
+    PostgresEvalSummaryLookup,
+)
 from auditmind_api.reporting.infrastructure.local_report_storage import (
     LocalFilesystemReportStorage,
 )
@@ -38,4 +41,5 @@ def get_reporting_service(
         report_file_storage=LocalFilesystemReportStorage(
             Path(settings.blob_storage_root) / "reports"
         ),
+        eval_summary_lookup=PostgresEvalSummaryLookup(session),
     )

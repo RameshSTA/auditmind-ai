@@ -9,7 +9,14 @@ from datetime import UTC, datetime
 import pytest
 
 from auditmind_api.ingestion.application.services import IngestionService
-from auditmind_api.ingestion.domain.entities import Chunk, Document, DocumentStatus
+from auditmind_api.ingestion.domain.entities import (
+    Chunk,
+    Document,
+    DocumentStatus,
+    ExtractionRecord,
+    ExtractionRouting,
+)
+from auditmind_api.shared.errors import NotFoundError
 
 
 class FakeDocumentRepository:
@@ -73,6 +80,9 @@ class FakeBlobStorage:
 
     async def get(self, storage_uri: str) -> bytes:
         return self.stored[storage_uri]
+
+    async def delete(self, storage_uri: str) -> None:
+        self.stored.pop(storage_uri, None)
 
 
 class FakeParserRouter:
@@ -269,3 +279,121 @@ async def test_list_chunks_returns_chunks_for_the_requested_document_only(
     result = await service.list_chunks(doc.id)
 
     assert all(c.document_id == doc.id for c in result)
+
+
+# ---------------------------------------------------------------------------
+# Phase 1, item 1: extraction recording on ingest
+# ---------------------------------------------------------------------------
+
+ACME_INVOICE_TEXT = (
+    "ACME SUPPLIES LLC\nInvoice\n\nInvoice Number: INV-77821\n"
+    "Invoice Date: January 10, 2026\nPurchase Order Reference: PO-30187\n\n"
+    "Line Items:\n1. Warehouse shelving units (qty 40) — $4,200.00\n"
+    "2. Packaging tape, industrial grade (qty 200 rolls) — $600.00\n"
+    "3. Installation labor — $200.00\n\nSubtotal: $5,000.00\nTotal Due: $5,000.00\n"
+)
+
+
+class FakeExtractionRepository:
+    def __init__(self) -> None:
+        self.records: dict[str, ExtractionRecord] = {}
+
+    async def upsert(self, record: ExtractionRecord) -> ExtractionRecord:
+        self.records[record.document_id] = record
+        return record
+
+    async def get_for_document(self, document_id: str) -> ExtractionRecord | None:
+        return self.records.get(document_id)
+
+
+async def test_ingest_invoice_records_extraction_routing(
+    document_repo: FakeDocumentRepository,
+    chunk_repo: FakeChunkRepository,
+    blob_storage: FakeBlobStorage,
+) -> None:
+    """An invoice upload leaves an extraction record: routing, per-field
+    confidences, and the reconciliation outcome — the record, not just the
+    in-memory decision."""
+    parser = FakeParserRouter(text_to_return=ACME_INVOICE_TEXT)
+    extractions = FakeExtractionRepository()
+    service = IngestionService(
+        document_repo, chunk_repo, blob_storage, parser, extraction_repository=extractions
+    )
+
+    document = await service.ingest_document(
+        engagement_id="eng-1",
+        filename="invoice-acme-supplies-inv-77821.txt",
+        content=b"invoice bytes",
+        mime_type="text/plain",
+        ingested_by="user-1",
+    )
+
+    assert document.status == DocumentStatus.PARSED
+    record = await service.get_extraction(document.id)
+    assert record.document_type == "invoice"
+    assert record.routing is ExtractionRouting.REVIEW  # vendor is a 0.90 layout heuristic
+    assert record.verified is False
+    assert record.reconciliation_passed is True  # 4200 + 600 + 200 = 5000
+    assert record.reconciliation_failures == ()
+    assert record.fields["invoice_number"] == "INV-77821"
+    assert record.fields["total"] == "5000.00"
+    assert record.field_confidences["invoice_number"] == pytest.approx(0.98)
+    assert len(record.line_items) == 3
+
+
+async def test_ingest_non_invoice_records_no_extraction(
+    document_repo: FakeDocumentRepository,
+    chunk_repo: FakeChunkRepository,
+    blob_storage: FakeBlobStorage,
+) -> None:
+    """A memo is chunked and parsed but gets no extraction record — the
+    invoice gate keeps non-invoice documents out of the extraction table."""
+    parser = FakeParserRouter(text_to_return="A policy memo about segregation of duties.")
+    extractions = FakeExtractionRepository()
+    service = IngestionService(
+        document_repo, chunk_repo, blob_storage, parser, extraction_repository=extractions
+    )
+
+    document = await service.ingest_document(
+        engagement_id="eng-1",
+        filename="policy.txt",
+        content=b"memo bytes",
+        mime_type="text/plain",
+        ingested_by="user-1",
+    )
+
+    assert document.status == DocumentStatus.PARSED
+    assert extractions.records == {}
+    with pytest.raises(NotFoundError):
+        await service.get_extraction(document.id)
+
+
+async def test_reconciliation_failure_blocks_verified_status(
+    document_repo: FakeDocumentRepository,
+    chunk_repo: FakeChunkRepository,
+    blob_storage: FakeBlobStorage,
+) -> None:
+    """Line items that do not sum to the total: the document still parses and
+    chunks (the evidence is never lost), but the extraction record carries the
+    failure and ``verified`` stays False."""
+    broken = ACME_INVOICE_TEXT.replace("$4,200.00", "$4,100.00")
+    parser = FakeParserRouter(text_to_return=broken)
+    extractions = FakeExtractionRepository()
+    service = IngestionService(
+        document_repo, chunk_repo, blob_storage, parser, extraction_repository=extractions
+    )
+
+    document = await service.ingest_document(
+        engagement_id="eng-1",
+        filename="invoice-broken.txt",
+        content=b"broken invoice bytes",
+        mime_type="text/plain",
+        ingested_by="user-1",
+    )
+
+    assert document.status == DocumentStatus.PARSED
+    record = await service.get_extraction(document.id)
+    assert record.verified is False
+    assert record.reconciliation_passed is False
+    assert len(record.reconciliation_failures) == 1
+    assert "4900.00" in record.reconciliation_failures[0]

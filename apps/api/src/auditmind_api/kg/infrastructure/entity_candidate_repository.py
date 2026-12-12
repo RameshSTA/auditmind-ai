@@ -63,9 +63,7 @@ class PostgresEntityCandidateRepository:
                 normalized_name=normalized_name,
                 status="resolved",
             )
-            .on_conflict_do_nothing(
-                index_elements=["source_transaction_id", "entity_type"]
-            )
+            .on_conflict_do_nothing(index_elements=["source_transaction_id", "entity_type"])
             .returning(EntityCandidateModel.id)
         )
         result = await self._session.execute(insert_candidate)

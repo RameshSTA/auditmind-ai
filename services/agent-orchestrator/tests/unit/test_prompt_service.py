@@ -99,7 +99,7 @@ async def test_create_assigns_incrementing_versions_as_drafts() -> None:
 
     assert (first.version, first.status) == (1, PromptVersionStatus.DRAFT)
     assert (second.version, second.status) == (2, PromptVersionStatus.DRAFT)
-    assert first.model_alias == "primary-model"
+    assert first.model_alias == "audit-primary"
     assert first.created_by == "user-1"
 
 

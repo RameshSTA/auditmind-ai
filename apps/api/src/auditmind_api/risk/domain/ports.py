@@ -10,8 +10,15 @@ from auditmind_api.risk.domain.entities import (
     AnomalyStatus,
     AnomalyType,
     DataQualityReportRecord,
+    EndpointStatus,
+    ExperimentRun,
+    ExperimentStatus,
+    ModelEndpoint,
+    ModelVersion,
     RiskScore,
+    RuleConfig,
     Transaction,
+    VerbalisationSettings,
 )
 
 
@@ -50,8 +57,48 @@ class AnomalyRepository(Protocol):
         ...
 
     async def update_disposition(
-        self, *, anomaly_id: str, status: AnomalyStatus, reviewed_by: str, reviewed_at: datetime
+        self,
+        *,
+        anomaly_id: str,
+        status: AnomalyStatus,
+        reviewed_by: str,
+        reviewed_at: datetime,
+        disposition_reason: str | None = None,
     ) -> None: ...
+
+
+class RuleConfigRepository(Protocol):
+    """The rule-config store (``risk.rule_configs``): approved threshold overrides,
+    one row per rule, holding only the overridden keys. Absence of a row means
+    "engine defaults" — the store never needs a row per rule to be complete.
+    Append-mostly: an approval upserts the rule's row (the new value replaces
+    the old, with the approver and time recorded); there is no delete — a
+    reverted threshold is a new approved value, so the history of what was in
+    force stays in the audit trail, not in a deleted row."""
+
+    async def get(self, rule: str) -> RuleConfig | None: ...
+
+    async def list(self) -> list[RuleConfig]: ...
+
+    async def upsert(self, *, rule: str, config: dict[str, Any], updated_by: str) -> RuleConfig: ...
+
+
+class VerbalisationSettingsRepository(Protocol):
+    """The per-engagement LLM verbalisation toggle
+    (``risk.verbalisation_settings``): one row per engagement, upserted on
+    change. Absence of a row means disabled — the store never needs a row
+    per engagement to be complete. Every upsert sets ``eval_pending`` true,
+    flagging that the standing eval must re-run under the new setting."""
+
+    async def get(self, engagement_id: str) -> VerbalisationSettings | None: ...
+
+    async def upsert(
+        self,
+        *,
+        engagement_id: str,
+        llm_verbalisation_enabled: bool,
+        enabled_by: str,
+    ) -> VerbalisationSettings: ...
 
 
 class RiskScoreRepository(Protocol):
@@ -64,6 +111,67 @@ class RiskScoreRepository(Protocol):
 
     async def list_for_engagement(self, engagement_id: str) -> list[RiskScore]: ...
 
+    async def get(self, score_id: str) -> RiskScore | None: ...
+
+
+class ExperimentRepository(Protocol):
+    """MLflow-style experiment runs — engagement-scoped, append-mostly: a run's
+    metrics and params grow by logging, never by rewriting history."""
+
+    async def create(self, run: ExperimentRun) -> ExperimentRun: ...
+
+    async def get(self, run_id: str) -> ExperimentRun | None: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[ExperimentRun]: ...
+
+    async def log_metrics(
+        self, run_id: str, *, params: dict[str, Any], metrics: dict[str, float]
+    ) -> ExperimentRun: ...
+
+    async def set_status(self, run_id: str, *, status: ExperimentStatus) -> ExperimentRun: ...
+
+
+class ModelEndpointRepository(Protocol):
+    """Serving endpoints — engagement-scoped. Names are unique per engagement."""
+
+    async def create(self, endpoint: ModelEndpoint) -> ModelEndpoint: ...
+
+    async def get(self, endpoint_id: str) -> ModelEndpoint | None: ...
+
+    async def get_by_name(self, *, engagement_id: str, name: str) -> ModelEndpoint | None: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[ModelEndpoint]: ...
+
+    async def set_status(
+        self, endpoint_id: str, *, status: EndpointStatus, url: str | None
+    ) -> ModelEndpoint: ...
+
+    async def delete(self, endpoint_id: str) -> None: ...
+
+
+class ModelVersionRepository(Protocol):
+    """The fraud-ensemble registry. Versions are global (one model for the
+    whole deployment), so these methods take no engagement id — membership is
+    still checked at the route, and writes are role-gated there."""
+
+    async def list(self) -> list[ModelVersion]: ...
+
+    async def get(self, version_id: str) -> ModelVersion | None: ...
+
+    async def get_active(self) -> ModelVersion | None: ...
+
+    async def create(
+        self, *, version: str, weights: dict[str, float], notes: str | None, created_by: str
+    ) -> ModelVersion: ...
+
+    async def set_active(self, version_id: str) -> ModelVersion:
+        """Marks exactly this version active (and every other inactive) in one
+        transaction — the database's partial unique index makes a second active
+        row impossible even under a race."""
+        ...
+
+    async def set_archived(self, version_id: str, *, archived: bool) -> ModelVersion: ...
+
 
 class VendorCentralitySource(Protocol):
     """The one thing this context needs from ``kg``'s Neo4j graph — its own minimal protocol
@@ -72,9 +180,7 @@ class VendorCentralitySource(Protocol):
     context's own port or adapter" convention every cross-context read in this codebase already
     follows, applied here to Neo4j instead of Postgres."""
 
-    async def get_vendor_transaction_counts(
-        self, *, engagement_id: str
-    ) -> dict[str, int]:
+    async def get_vendor_transaction_counts(self, *, engagement_id: str) -> dict[str, int]:
         """Returns ``normalized_vendor_name -> transaction count`` — the graph's degree centrality
         for a Vendor node (the "relational" feature family), keyed by normalized name since
         ``risk.transactions`` has no resolved vendor entity id of its own to join against. Empty

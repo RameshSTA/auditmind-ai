@@ -56,18 +56,23 @@ once.
 
 ## AI engineering
 
-### Step 6 — Persist the usage ledger
+### Step 6 — Persist the usage ledger ✅ DONE (2 Dec 2026, Phase 0)
 **Learn:** measurement → storage → API, cost attribution.
 **Do:** the in-memory `UsageLedger` (`application/llm_usage.py`) is wired only
-into Copilot's router call. Add an `llm_usage` table (Alembic migration, RLS,
+into Ray's router call. Add an `llm_usage` table (Alembic migration, RLS,
 append-only), a repository, and a `GET …/usage` endpoint; wire the graph's node
 calls into the same ledger (each node already goes through `LlmClient`, so the
 recording point is the client wrapper, not every node). Prices come from a
 caller-supplied config — never hardcode a provider price.
-**Done when:** a day's Copilot + graph usage is queryable per model with tokens,
+**Done when:** a day's Ray + graph usage is queryable per model with tokens,
 p95 latency, and cost (or explicit `null` cost where unpriced).
+**Done:** migration `d3a70005de05` (`agent.llm_usage`, RLS, append-only) +
+`infrastructure/usage_repository.py` + `application/usage_service.py` +
+`application/metered_llm_client.py` (graph nodes) + Ray router ledger
+wiring (`interface/dependencies.py::get_request_usage_ledger`) +
+`GET /v1/engagements/{id}/usage` + `tests/unit/test_usage_ledger_persistence.py`.
 
-### Step 7 — Budget alerts on the ledger
+### Step 7 — Budget alerts on the ledger ✅ DONE (2 Dec 2026, Phase 0)
 **Learn:** thresholds, alerting, cost governance.
 **Do:** once Step 6 exists, add a daily spend/latency summary and a threshold
 check (per engagement, per model) that surfaces on the Engineering page. No
@@ -75,6 +80,10 @@ automatic blocking in step 7 — alerting first, enforcement later, so a wrong
 threshold cannot take the product down.
 **Done when:** exceeding a configured threshold is visible the same day, with
 the numbers that prove it.
+**Done:** `UsageService.budget_alert` + `GET
+/v1/engagements/{id}/usage/budget-alert` (trailing-24h, caller-supplied
+`daily_budget_usd` / `max_p95_latency_ms`, alerting only — never blocks);
+Engineering-page surfacing is a UI follow-up, the numbers are queryable now.
 
 ### Step 8 — Grow the golden eval set
 **Learn:** eval-set design, regression gating, coverage of failure modes.
@@ -115,6 +124,13 @@ needs a live Postgres to run).
 ## How to use this roadmap in a hiring conversation
 
 Do not claim a step is done until its "Done when" is true and tested. The
-honest version of this roadmap — "steps 1–8 are in the repo, steps 6–10 are
-what I am building next, here is the file for each" — is stronger than claiming
+honest version of this roadmap — "steps 1–5 and 10 are in the repo, steps 6–9
+are what I am building next, here is the file for each" — is stronger than claiming
 all of it. The `SKILLS.md` matrix is the index; these steps are the work plan.
+
+> **Status correction (Phase 0, Dec 2026):** the sentence above used to say
+> "steps 1–8 are in the repo, steps 6–10 are what I am building next", which
+> contradicts itself (steps 6–8 cannot be both done and next) and contradicts
+> step 10's own ✅ DONE marker. The truth at the time: steps 1–5 were done,
+> step 10 was done, steps 6–9 were not. Phase 0 implements steps 6 (usage
+> ledger persistence) and 7 (budget alerts); steps 8–9 remain open.

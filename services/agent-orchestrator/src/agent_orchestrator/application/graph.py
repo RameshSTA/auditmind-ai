@@ -52,6 +52,7 @@ from agent_orchestrator.domain.state import (
     PlanStep,
     append_reducer,
     increment_reducer,
+    merge_dict_reducer,
     overwrite_reducer,
 )
 
@@ -82,6 +83,12 @@ class GraphState(TypedDict, total=False):
     retry_count: Annotated[int, increment_reducer]
     final_output: Annotated[dict[str, Any], overwrite_reducer]
     submitted_finding_id: Annotated[str, overwrite_reducer]
+    prompt_versions: Annotated[dict[str, str], merge_dict_reducer]
+    # The engagement's AI config as it was when this run started (Wave 2,
+    # item 6) — a snapshot, not a live reference, so the run's provenance can
+    # show exactly which model, retrieval depth, temperature and guardrail
+    # strictness the run actually used, even after the settings change.
+    ai_config: Annotated[dict[str, Any], overwrite_reducer]
 
 
 # Node name constants — one authoritative spelling per node, referenced by both add_node and the

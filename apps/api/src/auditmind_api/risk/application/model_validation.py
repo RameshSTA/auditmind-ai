@@ -183,9 +183,7 @@ def ablate_combiner(
     score — using ``risk.risk_scores.contributing_factors`` rather than recomputing signals from
     scratch, the same approach the offline notebook uses."""
     ids = [
-        txn_id
-        for txn_id in contributing_factors_by_transaction
-        if txn_id in labels_by_transaction
+        txn_id for txn_id in contributing_factors_by_transaction if txn_id in labels_by_transaction
     ]
     if len(ids) < _MINIMUM_SAMPLE_SIZE:
         return None, ()
@@ -214,8 +212,7 @@ def ablate_combiner(
         present_signals = [
             name
             for name in _COMBINER_WEIGHTS
-            if name != dropped
-            and any(not np.isnan(component(i, name)) for i in ids)
+            if name != dropped and any(not np.isnan(component(i, name)) for i in ids)
         ]
         if not present_signals:
             continue

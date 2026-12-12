@@ -1,0 +1,85 @@
+# Alert rules for the metrics the services already export (OTLP -> collector -> remote write).
+# Thresholds are starting points: tune them after a week of real traffic.
+# Alertmanager is not part of this stack yet; until it is, alerts are visible at
+# http://localhost:9090/alerts and in Grafana. Queue and outbox metrics come from the
+# worker (shared/backlog.py). There is no Redis exporter yet, so Redis itself is not alerted on.
+groups:
+  - name: auditmind-api
+    rules:
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(http_server_duration_milliseconds_count{job="auditmind-api", http_status_code=~"5.."}[5m]))
+            / sum(rate(http_server_duration_milliseconds_count{job="auditmind-api"}[5m])) > 0.05
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "API 5xx rate above 5% for 10 minutes"
+          description: "Check the circuit breakers (Xero, MYOB, QuickBooks, Neo4j) and the database first."
+
+      - alert: ApiHighLatencyP95
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_server_duration_milliseconds_bucket{job="auditmind-api"}[5m])) by (le)) > 2000
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: "API p95 latency above 2s for 10 minutes"
+
+      - alert: ApiTelemetryMissing
+        expr: absent(http_server_duration_milliseconds_count{job="auditmind-api"})
+        for: 15m
+        labels:
+          severity: warn
+        annotations:
+          summary: "No API request metrics for 15 minutes"
+          description: "Either the API is down, has no traffic, or the OTel collector pipeline is broken."
+
+  - name: auditmind-platform
+    rules:
+      - alert: PrometheusSelfScrapeDown
+        expr: up{job="prometheus"} == 0
+        for: 5m
+        labels:
+          severity: warn
+        annotations:
+          summary: "Prometheus cannot scrape itself"
+
+  - name: auditmind-queue
+    rules:
+      - alert: JobsDeadLettered
+        expr: sum(auditmind_jobs_backlog{state="dead"}) > 0
+        for: 5m
+        labels:
+          severity: warn
+        annotations:
+          summary: "Jobs are in the dead state"
+          description: "A job failed all its attempts. Inspect platform.jobs (state = 'dead', last_error)."
+
+      - alert: JobQueueStalled
+        expr: max(auditmind_jobs_oldest_queued_age_seconds) > 300
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: "A job has waited more than 5 minutes"
+          description: "Workers may be down or too slow. Check the worker container and its logs."
+
+      - alert: OutboxBacklog
+        expr: auditmind_outbox_unpublished > 100
+        for: 10m
+        labels:
+          severity: warn
+        annotations:
+          summary: "More than 100 outbox events unpublished for 10 minutes"
+          description: "The outbox relay in the worker is stuck or failing. Check outbox_publish_failed logs."
+
+      - alert: WorkerMetricsMissing
+        expr: absent(auditmind_outbox_unpublished)
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: "No worker backlog metrics for 10 minutes"
+          description: "The worker is down or cannot reach the telemetry collector."

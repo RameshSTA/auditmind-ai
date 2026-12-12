@@ -19,10 +19,38 @@ from __future__ import annotations
 from typing import Protocol
 
 from auditmind_api.retrieval.domain.entities import (
+    ChunkDetail,
     ChunkText,
     EmbeddingJob,
+    RerankedResult,
+    RetrievalTrace,
     SearchResult,
 )
+
+
+class Reranker(Protocol):
+    """Re-orders a fused shortlist against the query text. ``label`` names the
+    implementation honestly (``cross-encoder/...`` vs ``local-lexical``) and is
+    recorded on every result it scores — the swap-in point for a different
+    cross-encoder is exactly this port: implement it, inject it, nothing above
+    changes."""
+
+    label: str
+
+    def rerank(self, *, query: str, candidates: list[SearchResult]) -> list[RerankedResult]: ...
+
+
+class RetrievalTraceRepository(Protocol):
+    """Persists ``RetrievalTrace`` records (``retrieval.retrieval_traces``) — the
+    re-performable record of every hybrid search."""
+
+    async def create(self, trace: RetrievalTrace) -> RetrievalTrace: ...
+
+    async def get(self, trace_id: str) -> RetrievalTrace | None: ...
+
+    async def list_for_engagement(
+        self, engagement_id: str, *, limit: int = 50
+    ) -> list[RetrievalTrace]: ...
 
 
 class ChunkSearchIndex(Protocol):
@@ -33,6 +61,8 @@ class ChunkSearchIndex(Protocol):
 
 class ChunkTextSource(Protocol):
     async def list_chunk_texts(self, *, document_id: str) -> list[ChunkText]: ...
+
+    async def get_chunk_detail(self, *, chunk_id: str) -> ChunkDetail | None: ...
 
 
 class EmbeddingGenerator(Protocol):
@@ -83,3 +113,5 @@ class EmbeddingJobRepository(Protocol):
     async def get(self, job_id: str) -> EmbeddingJob | None: ...
 
     async def list_for_document(self, document_id: str) -> list[EmbeddingJob]: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[EmbeddingJob]: ...

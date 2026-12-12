@@ -15,7 +15,7 @@ exists, and makes swapping the underlying model a gateway-config change rather t
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from agent_orchestrator.domain.agents import (
     AgentRole,
@@ -25,14 +25,28 @@ from agent_orchestrator.domain.agents import (
 )
 from agent_orchestrator.domain.entities import (
     AgentRun,
+    AiConfig,
     EvalRun,
     HitlInterrupt,
+    KillSwitchEvent,
+    LlmModelVersion,
     Message,
     ModelResponse,
     PromptMessage,
     PromptVersion,
     RetrievedChunk,
+    RunStep,
 )
+from agent_orchestrator.domain.reasoning import (
+    CompactionEvent,
+    ConstitutionVersion,
+    HookEvent,
+    ReasoningTrace,
+    SkillInvocation,
+    SkillPack,
+    SubagentActivity,
+)
+from agent_orchestrator.domain.usage import LlmUsageRecord, UsageLedger
 
 
 class LlmClient(Protocol):
@@ -47,10 +61,23 @@ class LlmClient(Protocol):
     no ``AGENT_LLM_API_KEY`` is present; a fake adapter (used in every test) returns a canned
     ``ModelResponse`` with no network call. A node written against this port behaves identically
     against either — that is the entire point.
+
+    ``image_base64`` (Wave 8) attaches one page image to the last user message as an OpenAI-style
+    ``image_url`` content block, for vision-model calls only. ``None`` (the default) means a
+    text-only call — every existing caller is unaffected. The image is never logged and never
+    stored by the adapter; it travels only to the provider the alias routes to.
     """
 
     async def complete(
-        self, *, messages: list[PromptMessage], model: str, max_tokens: int = 1024
+        self,
+        *,
+        messages: list[PromptMessage],
+        model: str,
+        max_tokens: int = 1024,
+        temperature: float | None = None,
+        residency: str | None = None,
+        image_base64: str | None = None,
+        image_mime_type: str = "image/png",
     ) -> ModelResponse: ...
 
 
@@ -69,7 +96,42 @@ class RunRepository(Protocol):
 
     async def set_status(self, run_id: str, status: RunStatus) -> None: ...
 
+    async def transition_status(
+        self,
+        run_id: str,
+        *,
+        from_statuses: tuple[RunStatus, ...],
+        to_status: RunStatus,
+    ) -> bool:
+        """Atomically moves a run to ``to_status`` only when its current
+        status is one of ``from_statuses`` — the race arbiter for force-kill:
+        the kill path and the run finishing normally both attempt a
+        transition, and exactly one wins. Returns ``True`` when this call
+        made the move, ``False`` when the run was already in another status
+        (finished, already killed, or never existed)."""
+        ...
+
     async def list_runs(self, engagement_id: str) -> list[AgentRun]: ...
+
+
+class StepRepository(Protocol):
+    """Persistence for the per-node step trace (``agent.run_steps``)."""
+
+    async def record_step(self, step: RunStep) -> RunStep: ...
+
+    async def list_steps(self, run_id: str) -> list[RunStep]: ...
+
+
+class KillSwitchRepository(Protocol):
+    """The kill-switch state (``agent.kill_switch_events``), append-only."""
+
+    async def is_active(self) -> bool: ...
+
+    async def record_event(
+        self, *, active: bool, actor_id: str, reason: str
+    ) -> KillSwitchEvent: ...
+
+    async def latest_event(self) -> KillSwitchEvent | None: ...
 
 
 class ApiSearchClient(Protocol):
@@ -87,6 +149,12 @@ class ApiSearchClient(Protocol):
     async def hybrid_search(
         self, *, engagement_id: str, query: str, limit: int = 5
     ) -> list[RetrievedChunk]: ...
+
+    async def get_standing_eval(self, *, engagement_id: str) -> dict[str, Any]:
+        """The rule-engine standing evaluation (``GET .../risk/standing-eval``)
+        — per-rule precision/recall over the labelled sample set, embedded
+        verbatim in the standing eval run's aggregate."""
+        ...
 
 
 class FindingWriter(Protocol):
@@ -110,6 +178,9 @@ class FindingWriter(Protocol):
         description: str,
         severity: str,
         evidence: list[RetrievedChunk],
+        ai_model: str | None = None,
+        ai_cost_usd: float | None = None,
+        ai_fallback_used: bool = False,
     ) -> str: ...
 
 
@@ -127,7 +198,33 @@ class ContextReader(Protocol):
     async def list_vendors(self, *, engagement_id: str) -> list[dict[str, object]]: ...
 
 
-class RagApiClient(ApiSearchClient, FindingWriter, ContextReader, Protocol):
+class SqlTemplateClient(Protocol):
+    """The ``run_sql_template`` tool — apps/api's parameterised-query-template
+    surface (``apps/api``'s query context, Phase 3). The SQL specialist never
+    authors SQL: it picks a template from the list this port returns and binds
+    parameters, and this port is the only way it runs one."""
+
+    async def list_query_templates(self, *, engagement_id: str) -> list[dict[str, object]]: ...
+
+    async def run_sql_template(
+        self, *, engagement_id: str, template_key: str, params: dict[str, object]
+    ) -> dict[str, object]: ...
+
+
+class AuditTrailClient(Protocol):
+    """Reports an agent run's terminal outcome into apps/api's audit trail
+    (``POST .../audit-events/agent-run``) — the bridge that closes the gap
+    where the orchestrator's runs lived only in its own service and never
+    appeared in the trail a reviewer reads. A separate face from
+    :class:`RagApiClient`: this is audit reporting, not evidence tooling, and
+    the orchestrator (not the graph nodes) is its only caller."""
+
+    async def record_agent_run_completed(
+        self, *, engagement_id: str, run_id: str, use_case: str, status: str
+    ) -> None: ...
+
+
+class RagApiClient(ApiSearchClient, FindingWriter, ContextReader, SqlTemplateClient, Protocol):
     """The combined RAG tool port :class:`~agent_orchestrator.application.nodes.AgentNodes`
     actually depends on. One adapter (``infrastructure/api_client.py``'s ``HttpApiClient``)
     implements all three faces; nodes depend on this single combined shape rather than juggling
@@ -162,9 +259,9 @@ class HitlRepository(Protocol):
         ...
 
 
-class CopilotActionsApiClient(Protocol):
-    """The six direct-action tool calls AI Copilot's chat router may invoke
-    (``application/copilot_actions.py``) — a third, independent face of apps/api access alongside
+class RayActionsApiClient(Protocol):
+    """The six direct-action tool calls Ray's chat router may invoke
+    (``application/ray_actions.py``) — a third, independent face of apps/api access alongside
     :class:`ApiSearchClient`/:class:`FindingWriter`/:class:`ContextReader`, since these are
     dispatched directly from a chat turn, outside the investigation graph entirely, not by a
     specialist node reasoning over a plan."""
@@ -187,7 +284,7 @@ class CopilotActionsApiClient(Protocol):
 
 
 class MessageRepository(Protocol):
-    """Persistence for ``agent.messages`` — one user's private AI Copilot thread on one engagement.
+    """Persistence for ``agent.messages`` — one user's private Ray thread on one engagement.
 
     Never updated or deleted once created (the same append-only discipline every other governance
     record in this platform follows) — a conversation only ever grows.
@@ -236,6 +333,40 @@ class PromptVersionRepository(Protocol):
     ) -> PromptVersion | None: ...
 
 
+class LlmModelRegistryRepository(Protocol):
+    """Persistence for ``agent.llm_model_versions`` — the governed LLM model registry.
+
+    Global (no ``engagement_id``): one version governs every engagement, so the
+    engagement-membership RLS pattern cannot apply — see the migration's tenancy note. The
+    one-production-champion-per-alias invariant is enforced twice: by the partial unique index
+    in the migration, and by ``ModelRegistryService.promote`` demoting the previous champion
+    before activating the new one.
+    """
+
+    async def create(self, version: LlmModelVersion) -> LlmModelVersion: ...
+
+    async def get_by_id(self, version_id: str) -> LlmModelVersion | None: ...
+
+    async def list_versions(
+        self, *, alias: str | None = None, status: str | None = None
+    ) -> list[LlmModelVersion]: ...
+
+    async def get_champion(self, alias: str) -> LlmModelVersion | None: ...
+
+    async def update(self, version: LlmModelVersion) -> LlmModelVersion: ...
+
+
+class AiConfigRepository(Protocol):
+    """Persistence for ``agent.ai_configs`` — one row per engagement, upserted
+    (a missing row means the engagement runs on the safe defaults, so reads
+    never fail for want of a row). Engagement-scoped like ``agent.runs``
+    (same RLS membership policy in the migration)."""
+
+    async def get_by_engagement(self, engagement_id: str) -> AiConfig | None: ...
+
+    async def upsert(self, config: AiConfig) -> AiConfig: ...
+
+
 class EvalRunRepository(Protocol):
     """Persistence for ``agent.eval_runs`` — append-only: a run is created complete, never
     updated afterwards, so there is no ``set_status`` here. Engagement-scoped like
@@ -246,3 +377,133 @@ class EvalRunRepository(Protocol):
     async def get_by_id(self, run_id: str) -> EvalRun | None: ...
 
     async def list_for_engagement(self, engagement_id: str) -> list[EvalRun]: ...
+
+
+class UsageLedgerRepository(Protocol):
+    """Persistence for the LLM usage ledger (``agent.llm_usage``) — append-only.
+
+    One row per completed LLM call. The in-memory :class:`UsageLedger` is the
+    unit-tested definition of the aggregation math; this port is the durable
+    half (roadmap step 6). Reads return a populated ledger so callers get the
+    same math over persisted rows that they get over in-memory ones.
+    """
+
+    async def record_many(
+        self,
+        records: list[LlmUsageRecord],
+        *,
+        engagement_id: str,
+        user_id: str,
+        prices_per_million: dict[str, tuple[float, float]] | None = None,
+    ) -> int: ...
+
+    async def load_ledger(
+        self, engagement_id: str, *, since: datetime | None = None
+    ) -> UsageLedger: ...
+
+
+class ReasoningTraceRepository(Protocol):
+    """Persistence for ``agent.reasoning_traces`` — append-only: a trace
+    is a record of reasoning that happened, never edited after the fact.
+    Engagement-scoped like ``agent.runs`` (same RLS membership policy)."""
+
+    async def record(self, trace: ReasoningTrace) -> ReasoningTrace: ...
+
+    async def get_by_id(self, trace_id: str) -> ReasoningTrace | None: ...
+
+    async def list_for_finding(self, finding_id: str) -> list[ReasoningTrace]: ...
+
+    async def list_for_run(self, run_id: str) -> list[ReasoningTrace]: ...
+
+    async def total_thinking_tokens_for_run(self, run_id: str) -> int: ...
+
+
+class SubagentActivityRepository(Protocol):
+    """Persistence for ``agent.subagent_activities`` — append-only.
+    Engagement-scoped like ``agent.runs``."""
+
+    async def record(self, activity: SubagentActivity) -> SubagentActivity: ...
+
+    async def list_for_run(self, run_id: str) -> list[SubagentActivity]: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[SubagentActivity]: ...
+
+
+class CompactionEventRepository(Protocol):
+    """Persistence for ``agent.compaction_events`` — append-only.
+    Engagement-scoped like ``agent.runs``."""
+
+    async def record(self, event: CompactionEvent) -> CompactionEvent: ...
+
+    async def list_for_run(self, run_id: str) -> list[CompactionEvent]: ...
+
+
+class SkillPackRepository(Protocol):
+    """Persistence for ``agent.skill_packs`` — the versioned procedure
+    packs, following the prompt-registry pattern exactly (draft →
+    promote → active, one active version per name, partial unique
+    index in the migration).
+
+    Global-by-name (no ``engagement_id``): a pack's active version
+    governs every engagement, so the engagement-membership RLS pattern
+    cannot apply — the API layer gates writes to Auditor /
+    ComplianceManager JWT roles, the same as prompt versions."""
+
+    async def create(self, pack: SkillPack) -> SkillPack: ...
+
+    async def get_by_id(self, pack_id: str) -> SkillPack | None: ...
+
+    async def list_by_name(self, name: str | None) -> list[SkillPack]: ...
+
+    async def get_active(self, name: str) -> SkillPack | None: ...
+
+    async def set_status(
+        self,
+        pack_id: str,
+        *,
+        status: str,
+        promoted_at: datetime | None = None,
+    ) -> SkillPack | None: ...
+
+
+class SkillInvocationRepository(Protocol):
+    """Persistence for ``agent.skill_invocations`` — append-only.
+    Engagement-scoped like ``agent.runs``."""
+
+    async def record(self, invocation: SkillInvocation) -> SkillInvocation: ...
+
+    async def list_for_run(self, run_id: str) -> list[SkillInvocation]: ...
+
+
+class HookEventRepository(Protocol):
+    """Persistence for ``agent.hook_events`` — append-only: every hook
+    outcome, pass or block, is a durable record. Engagement-scoped
+    like ``agent.runs``."""
+
+    async def record(self, event: HookEvent) -> HookEvent: ...
+
+    async def list_for_engagement(self, engagement_id: str) -> list[HookEvent]: ...
+
+
+class ConstitutionRepository(Protocol):
+    """Persistence for ``agent.constitution_versions`` — versioned like
+    prompts (draft → promote → active, one active version, partial
+    unique index in the migration). Global (no ``engagement_id``):
+    the API layer gates writes to Auditor / ComplianceManager JWT
+    roles."""
+
+    async def create(self, version: ConstitutionVersion) -> ConstitutionVersion: ...
+
+    async def get_by_id(self, version_id: str) -> ConstitutionVersion | None: ...
+
+    async def list_versions(self) -> list[ConstitutionVersion]: ...
+
+    async def get_active(self) -> ConstitutionVersion | None: ...
+
+    async def set_status(
+        self,
+        version_id: str,
+        *,
+        status: str,
+        promoted_at: datetime | None = None,
+    ) -> ConstitutionVersion | None: ...

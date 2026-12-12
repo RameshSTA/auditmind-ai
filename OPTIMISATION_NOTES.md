@@ -146,7 +146,7 @@ Local notes only. Not a shipped feature claim. Verified by reading the code in
   discovered and fixed).
 - `npm test` (Vitest) — **PASS: 6/6 tests** in `tests/nav.test.ts`.
 - `npm run build` (`next build`) — **PASS**, all routes built (landing,
-  /engagements, all 9 workspace pages, Copilot, Monitoring, Settings, all
+  /engagements, all 9 workspace pages, Ray, Monitoring, Settings, all
   BFF routes). First Load JS shared 102 kB.
 - `npm run lint` (`next lint`) — **PASS, no ESLint warnings or errors**
   (with a deprecation notice that `next lint` will be removed in Next 16).
@@ -237,7 +237,7 @@ integration tests needing live Postgres/Neo4j were not run).
 The user asked twice for DE/AE to be implemented **in the real project, not just the
 preview** — and then to make them **core, not side pages**. This round does that:
 pipeline runs, DQ persistence, RRF-fused hybrid search, async embedding jobs,
-prompt versioning, eval runs, guardrail wiring into Copilot, and an Engineering
+prompt versioning, eval runs, guardrail wiring into Ray, and an Engineering
 home in the web app that shows the health of the whole system at a glance.
 Nothing committed or pushed.
 
@@ -314,14 +314,14 @@ Nothing committed or pushed.
   `judge_available: false, judge_score: null` instead of failing the run.
   `GET .../evals/runs`, `GET .../evals/runs/{run_id}`.
 - **Guardrails**: `POST /v1/guardrails/test` reuses the exact scanner regexes
-  (no duplicated pattern lists). **Copilot wiring — new**: `CopilotChatService`
+  (no duplicated pattern lists). **Ray wiring — new**: `RayChatService`
   previously forwarded raw input straight to the router LLM with no scan (the
   graph's `guardrail_in` only protects `start_run`). Now an injection hit
   persists the turn (marked `guardrail: injection_blocked`), returns a safe
   refusal, and never calls the LLM, any action, or an investigation (asserted
   via `FakeLlmClient.calls == []`); PII is redacted before forwarding and the
   redaction is noted in message metadata.
-- Tests: prompt service (13), eval runs (8), guardrail service (6), Copilot
+- Tests: prompt service (13), eval runs (8), guardrail service (6), Ray
   guardrails (4), node prompt resolver (4), HTTP routes (8) — 43 new.
 
 ### 8.4 Engineering home — apps/web (REAL, wired to the above)
@@ -429,7 +429,7 @@ observability, evals).
   prices — no provider price is baked in; with no price, cost is `None`
   (unknown), never 0.0. `total_cost_usd` returns `None` unless *every* recorded
   model has a price, so a partial total never silently understates spend.
-- Wired minimally into `CopilotChatService` via an optional `usage_ledger`
+- Wired minimally into `RayChatService` via an optional `usage_ledger`
   parameter (default `None`): each router LLM call is timed with
   `time.perf_counter()` and recorded with the token counts from `ModelResponse`
   (`FakeLlmClient` reports 10/10). Recording never changes routing, prompts, or
@@ -437,10 +437,10 @@ observability, evals).
   turn; injection-blocked turns record nothing (the LLM was never called).
   `interface/dependencies.py` is **not** changed — no ledger is wired in
   production yet, so the service still constructs with `usage_ledger=None`.
-- Tests: `tests/unit/test_llm_usage.py` (9) + `tests/unit/test_copilot_usage_ledger.py`
+- Tests: `tests/unit/test_llm_usage.py` (9) + `tests/unit/test_ray_usage_ledger.py`
   (4: one call recorded, two turns = two calls, no ledger = unchanged behaviour,
   injection-blocked turn records nothing).
-- Status is DEMO, not REAL: the ledger is in-memory and covers only Copilot's
+- Status is DEMO, not REAL: the ledger is in-memory and covers only Ray's
   router call (not the graph's node calls). No `llm_usage` table, endpoint, or
   budget alert exists yet — see `docs/engineering/LEARNING_ROADMAP.md` step 6–7.
 
@@ -495,7 +495,7 @@ pinned ruff 0.7.x rule set).
 
 - `apps/api` `pytest tests/unit -q` — **PASS, 205 passed** (194 baseline + 11 new).
 - `services/agent-orchestrator` `pytest tests/unit -q` — **PASS, 173 passed**
-  (152 baseline + 21 new: 9 usage-ledger + 8 golden-eval + 4 Copilot wiring).
+  (152 baseline + 21 new: 9 usage-ledger + 8 golden-eval + 4 Ray wiring).
 - `ruff check` on all 9 new/changed files — **PASS** after fixing 5 findings
   (3 lines >100 chars, 1 `isinstance` UP038, 1 unused local found by the
   repo-wide run). Repo-wide `ruff check` on both services' `src` + `tests` —
@@ -547,7 +547,7 @@ menu/page, nothing committed or pushed.
    claim. One downed graph store aborted scoring for every transaction.
 5. **`make dev` did not actually work from a clean machine** — (a) `open` is macOS-only
    (Linux has no `open`); (b) the agent-orchestrator was deliberately not started, even
-   though Copilot + Investigations call it; (c) the seed step needs `psycopg`, which no
+   though Ray + Investigations call it; (c) the seed step needs `psycopg`, which no
    documented setup step installs (`apps/api` depends on `asyncpg`, not `psycopg`) — so
    the demo engagement/personas silently never seeded and sign-in failed behind a
    warn-only log line; (d) the seed script generated its report *before* anything was
@@ -608,7 +608,7 @@ wired; the smoke test (§10.3) proves it.
   → `hybrid_search` (`/search/hybrid`), retrieval node switched, `RetrievedChunk.rank`
   corrected `int` → `float` with per-leg `keyword_rank`/`semantic_rank`/`fused_score`
   fields; UI: Evidence panel defaults to `hybrid`; BFF search route defaults to
-  hybrid (missing/unrecognised mode → fused, not keyword); Copilot reference text
+  hybrid (missing/unrecognised mode → fused, not keyword); Ray reference text
   updated. Tests: `test_nodes.py` retrieval test renamed + realistic fused rank.
 - **(d) Main-flow robustness** — `RiskService.compute_risk_scores` now catches a
   failing Neo4j centrality lookup, logs a warning, and scores with rule-engine +
@@ -857,7 +857,7 @@ What changed, and how each claim was verified (all by reading code / running a c
 - **§3 Honest gaps (embedding jobs); §6 Embedding Model; §3 RAG paragraph (checked, already correct).** "Embedding runs as an async job by default" → sync by default from the UI: the Evidence panel's "Generate embeddings" button (`apps/web/src/components/EvidencePanel.tsx:168`, `bffPost(.../documents/{id}/embeddings)`) calls the BFF sync route, which proxies to sync `POST .../embeddings` → 201 (`apps/web/src/app/api/bff/.../embeddings/route.ts:17`; `apps/api/.../retrieval/interface/router.py:71-88`, whose docstring says "synchronous with the request" and "Prefer the async ... for real use"). Async jobs (`POST .../embeddings/jobs` → 202, pollable, per-document history) exist and are what the seed script uses (`scripts/seed_sample_data.py:147,168`); a separate BFF route for them exists. §10 step 4 was checked and left alone — it does not claim async-by-default.
 - **§11 API Documentation.** Added, each verified in a router before listing: ingestion `GET pipeline-runs`, `GET pipeline-runs/{run_id}`, `GET documents/{id}/lineage` (`apps/api/.../ingestion/interface/router.py:127,138,153`); retrieval `GET search/hybrid`, `POST documents/{id}/embeddings/jobs` (202), `GET documents/{id}/embedding-jobs`, `GET documents/{id}/embedding-jobs/{job_id}` (`apps/api/.../retrieval/interface/router.py:92,128,143,181`); risk `GET data-quality-reports`, `GET data-quality-reports/{report_id}` (`apps/api/.../risk/interface/router.py:203,216`); orchestrator `POST/GET/GET {id}/promote/rollback /v1/prompts`, `POST /v1/engagements/{id}/evals/run`, `GET evals/runs`, `GET evals/runs/{run_id}`, `POST /v1/guardrails/test` (`services/agent-orchestrator/src/agent_orchestrator/main.py:331,349,361,375,387,399,433,443,455`). Also expanded the §11 BFF route list to match the `route.ts` files actually present under `apps/web/src/app/api/bff/` (pipeline-runs, data-quality-reports, lineage, embeddings, embedding-jobs, search/hybrid, risk/scan/score/model-validation, prompts, evals, guardrails/test, knowledge-graph, system/health).
 - **§12 Database Design.** Added: `ingestion.pipeline_runs` and `risk.data_quality_reports` (migration `apps/api/migrations/versions/d3a70001de01_*`); `retrieval.embedding_jobs` (migration `d3a70002de02`); `agent.prompt_versions` + `agent.eval_runs` (migration `services/agent-orchestrator/migrations/versions/d3a70003de03_*`); new `agent_checkpoints` schema subsection (migration `d3a70004de04` — schema only; the checkpointer's own tables are created by `AsyncPostgresSaver.setup()`, no RLS, isolation by unguessable `thread_id` + route membership checks; old dead `agent.checkpoints` table dropped).
-- **§19 Future Enhancements.** Removed done items 1 (durable checkpoints), 2 (fused hybrid search), 5 (async embedding pipeline — per-document jobs shipped; only the multi-document queue remains, now item 3) and moved them to a "Recently shipped" note at the top of §19; renumbered the rest. Kept/added genuinely-remaining items: combiner reweighting, investigator-confirmed labels, multi-doc embedding queue, rate limiting + dependency scanning, secrets manager, cloud IaC, component tests, live `sql` specialist, usage-ledger persistence (verified: `application/llm_usage.py:113-114` "In-memory aggregate", no table/endpoint, not wired into the production Copilot path per §9.2), prompt/eval write UI (verified: BFF routes exist but no page outside BFF calls promote/rollback or evals/run — grep of `apps/web/src` outside `api/bff` finds only type/helper references), Neo4j RLS tenancy, OCR, multi-agent/GraphRAG.
+- **§19 Future Enhancements.** Removed done items 1 (durable checkpoints), 2 (fused hybrid search), 5 (async embedding pipeline — per-document jobs shipped; only the multi-document queue remains, now item 3) and moved them to a "Recently shipped" note at the top of §19; renumbered the rest. Kept/added genuinely-remaining items: combiner reweighting, investigator-confirmed labels, multi-doc embedding queue, rate limiting + dependency scanning, secrets manager, cloud IaC, component tests, live `sql` specialist, usage-ledger persistence (verified: `application/llm_usage.py:113-114` "In-memory aggregate", no table/endpoint, not wired into the production Ray path per §9.2), prompt/eval write UI (verified: BFF routes exist but no page outside BFF calls promote/rollback or evals/run — grep of `apps/web/src` outside `api/bff` finds only type/helper references), Neo4j RLS tenancy, OCR, multi-agent/GraphRAG.
 - **Left alone, deliberately:** the "395 passing" badge (§16 counts 213 + 182, verified by the parent); §3 RAG paragraph and §8 (already correctly say fused-by-default + sync-or-async embedding); §10 step 4 (no async-by-default claim); §14 "no batch embedding queue beyond one background job per document" (already accurate); the `sql` specialist "no live backend" gap (still true); §1's "every role-gated endpoint states which roles can call it" (unchanged wording, roles now named correctly).
 
 Claims NOT verified in this round (not re-checked, taken from the brief / prior rounds): the MP4's frame-by-frame content (title/end cards, 1 confirmed finding, "Reports v4", sample engagement name in the recording) — the brief states the parent inspected the GIF frames; only the file's duration/size/dimensions/codec were re-verified here with `ffprobe`. The Python test counts (213/182/395) were not re-run here; the parent verified them in the scratch venv. No live stack was run (no Docker/DB/LLM in this environment), so no endpoint was exercised over HTTP — all §11/§12 additions rest on router + migration source, not live calls.
@@ -867,7 +867,7 @@ Claims NOT verified in this round (not re-checked, taken from the brief / prior 
 No code, no commit, no push, no artifact/preview. Old video files untouched.
 
 - **New file:** `assets/demo-walkthrough-new-design.mp4` — **72 seconds, 1280x720, H.264, 633,830 bytes (619 KB)**. Verified with `ffprobe`: duration 72.000000, codec h264, 1280x720.
-- **How it was made:** rendered, not recorded. Nine 1280x720 frames drawn with PIL (`/tmp/make_new_walkthrough.py`, kept out of the repo) using the real UI tokens from `apps/web` (white, ink #202124, surface #f8f9fa, border #dadce0, brand #1a73e8; white header with plain text nav and blue pill CTA; hero "Audit intelligence, made for everyone"; showcase chips Risk / Fraud Detection / Knowledge Graph / Findings / Reports / AI Copilot), 8 seconds per frame, assembled with ffmpeg concat at 30fps, yuv420p, faststart. No footage is AI-generated and no frame claims to be a screenshot.
+- **How it was made:** rendered, not recorded. Nine 1280x720 frames drawn with PIL (`/tmp/make_new_walkthrough.py`, kept out of the repo) using the real UI tokens from `apps/web` (white, ink #202124, surface #f8f9fa, border #dadce0, brand #1a73e8; white header with plain text nav and blue pill CTA; hero "Audit intelligence, made for everyone"; showcase chips Risk / Fraud Detection / Knowledge Graph / Findings / Reports / Ray), 8 seconds per frame, assembled with ffmpeg concat at 30fps, yuv420p, faststart. No footage is AI-generated and no frame claims to be a screenshot.
 - **What each part shows (9 scenes, 8s each):** (1) hero/title; (2) the problem — sampling by hand misses fraud in small repeated payments; (3) upload evidence — files with SHA-256 fingerprints; (4) hybrid search — "duplicate payment PixelWorks" with [chunk 12]/[chunk 19] citations; (5) risk scan — 169 transactions, duplicate INV-10456/INV-10461 $2,321.70, $28,850 split cluster, self-approval, $47,300 outlier; (6) finding review in plain English with Confirm / Reject; (7) human sign-off — confirmed, 3 of 3 high findings decided; (8) report v1 — Download PDF, confirmed findings only; (9) end card with the honesty note.
 - **Verification:** all 9 frames read back visually before encoding; two overlaps found and fixed in the source (logo "AI" colliding with "AuditMind"; hero "Create account"/"Sign in" buttons overlapping; one table flag clipped by the risk pill, shortened to "Self-approved payment") and the frames re-rendered. After encoding, frames extracted from the finished MP4 itself at 40s (finding scene) and 64s (end card) were read back and confirmed correct.
 - **README:** Live Walkthrough section now links the new video first (`assets/demo-walkthrough-new-design.mp4`, GIF is the inline preview), with the caption stating plainly that it is a rendered walkthrough of the new UI, not a live screen recording, and that sample data only is used. The old 41s MP4 is kept and labelled as the earlier-UI real recording.

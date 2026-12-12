@@ -98,10 +98,7 @@ async def test_invalid_batch_persists_an_invalid_report_before_raising() -> None
     assert report.total_records == 2
     assert report.error_count >= 1
     assert report.is_valid is False
-    assert any(
-        issue["record_index"] == 1 and issue["field"] == "amount"
-        for issue in report.issues
-    )
+    assert any(issue["record_index"] == 1 and issue["field"] == "amount" for issue in report.issues)
     assert all(
         set(issue) == {"record_index", "field", "code", "severity", "message"}
         for issue in report.issues
@@ -161,8 +158,8 @@ async def test_get_and_list_data_quality_reports_are_scoped_to_the_engagement() 
     assert len(reports) == 1
     assert reports[0].engagement_id == "eng-1"
     assert await service.get_data_quality_report(reports[0].id) == reports[0]
-    assert reports[0].batch_id != (
-        await service.list_data_quality_reports("eng-2")
-    )[0].batch_id  # one batch_id per import
+    assert (
+        reports[0].batch_id != (await service.list_data_quality_reports("eng-2"))[0].batch_id
+    )  # one batch_id per import
     with pytest.raises(NotFoundError):
         await service.get_data_quality_report(str(uuid.uuid4()))

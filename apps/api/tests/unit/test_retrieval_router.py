@@ -21,9 +21,10 @@ from types import ModuleType
 # ``sys.modules`` check first: another test module may already have installed the same stub,
 # and ``find_spec`` raises ``ValueError`` on a stub module with ``__spec__ is None``.
 # pragma: no cover - light venv (the find_spec call below is the light-venv branch)
-if "sentence_transformers" not in sys.modules and importlib.util.find_spec(
-    "sentence_transformers"
-) is None:
+if (
+    "sentence_transformers" not in sys.modules
+    and importlib.util.find_spec("sentence_transformers") is None
+):
     _stub = ModuleType("sentence_transformers")
 
     class _StubSentenceTransformer:
@@ -194,6 +195,7 @@ def _make_client() -> tuple[TestClient, FakeJobRepository]:
     app.add_exception_handler(AuditMindError, auditmind_error_handler)  # type: ignore[arg-type]
     app.include_router(retrieval_router)
     app.dependency_overrides[get_retrieval_service] = lambda: service
+
     # The production background runner opens a fresh DB session; in this test there is no
     # database, so override it with a runner that drives the same fake service the route
     # itself used — the wiring under test is "the route hands the job to the runner with

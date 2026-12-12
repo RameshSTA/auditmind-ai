@@ -1,35 +1,286 @@
-# LiteLLM gateway configuration.
+# LiteLLM gateway configuration — the governed multi-model router (Wave 1).
 #
 # This is the single declarative source of truth for which models the Agent Orchestration service
 # may call and how they are routed. Agent nodes name a *model alias* from `model_list` below (e.g.
-# `primary-model`) — never a raw provider model id — so switching the underlying model, adding a
+# `audit-primary`) — never a raw provider model id — so switching the underlying model, adding a
 # fallback, or changing provider is an edit to this file, not to any Python code. No domain service
-# imports a provider SDK directly; every model call goes through this gateway.
+# imports a provider SDK directly; every model call goes through this gateway (ADR-005).
 #
-# The provider credential is read from `AGENT_LLM_API_KEY` and is never written to this file.
-# Pointing `litellm_params.model` at a different provider's model id is the entire swap needed to
-# change providers — the alias names (`primary-model` / `fast-model`) stay stable for every caller.
+# PRIMARY (Dec 2026, per the multi-model research report): Claude Sonnet 5.5 is the primary
+# agentic/RAG model, replacing GPT-4o. GPT-4o survives only as the deprecated `gpt-4o-legacy`
+# alias below — it is never a default and must not be chosen for new work.
+#
+# PROVIDER CREDENTIALS — env vars only, never written to this file. One key per provider:
+#   ANTHROPIC_API_KEY — Claude models (audit-primary, audit-escalation, audit-cheap Haiku leg)
+#   OPENAI_API_KEY    — GPT-6 Sol / GPT-6 Luna, gpt-4o-legacy
+#   GEMINI_API_KEY    — Gemini 3.1 Pro (audit-long-doc)
+#   MISTRAL_API_KEY   — Mistral Large 3 (audit-sovereign)
+#   AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY / AWS_REGION — Bedrock `au.` route (optional,
+#     see the commented-out deployment under audit-primary; ap-southeast-2).
+# A call to an alias whose provider key is absent fails fast with a clear 503 naming the exact
+# env var — it never reaches the provider and never retries against a missing credential.
+#
+# PRICES — the `pricing:` section is INDEX data (secondary aggregators, checked Nov–Dec 2026;
+# vendor rate cards change weekly). Treat every figure as a budgeting estimate labelled
+# `index: true`, never as a verified fact or a billing source of truth. Re-check the vendor
+# rate card before committing to a price with a client.
+#
+# DATA RESIDENCY — the `residency:` section labels each alias `global` or `au`. Direct Claude
+# API calls are US/global only and OpenAI API calls are AU storage, NOT AU processing; the only
+# documented Claude-in-Australia route is Bedrock `au.` (Sydney + Melbourne). The router
+# enforces the boundary: an AU-only engagement is served only by the AU router (deployments
+# labelled `au`), and its fallback chains never cross to a global endpoint — an AU-only call
+# with no AU deployment configured fails closed instead of silently routing offshore.
 
 model_list:
-  # The default alias agent nodes route to (AGENT_DEFAULT_MODEL).
+  # PRIMARY — agentic investigation, RAG drafting, report writing.
+  # Claude Sonnet 5.5: 1M context, 128K output (index $2/$10 per 1M).
+  - model_name: audit-primary
+    litellm_params:
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  # Compatibility alias: the pre-Wave-1 name for the primary model. Same deployment as
+  # audit-primary — kept so stored per-engagement configs naming "primary-model" keep routing
+  # to the primary model (now Sonnet 5.5, not GPT-4o). New code uses `audit-primary`.
   - model_name: primary-model
     litellm_params:
-      model: openai/gpt-4o
-      api_key: os.environ/AGENT_LLM_API_KEY
+      model: anthropic/claude-sonnet-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
 
-  # A faster/cheaper alias for lightweight, high-volume calls (e.g. the planner's decomposition, or
-  # the evaluator's groundedness check) where a smaller model is sufficient. Which nodes actually use
-  # it is a per-node `model=` override, a tuning decision deferred until real call volume exists.
+  # ESCALATION / ADJUDICATION — hardest reasoning, high-risk findings, second-opinion challenge.
+  # Claude Opus 5.5: 1M context, 128K output (index $4/$20 per 1M). Never the default.
+  - model_name: audit-escalation
+    litellm_params:
+      model: anthropic/claude-opus-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+
+  # LONG-DOCUMENT / MULTIMODAL SECOND OPINION — whole-file cross-checks, vision second reader.
+  # Gemini 3.1 Pro: 1M context, 64K output (index $2/$12 per 1M at <=200K input).
+  # Wave 7: `audit-long-doc` is the vision second reader for low-confidence pages
+  # (MULTIMODAL_VISION_ALIAS), with `audit-primary` as the fallback second reader.
+  # Wave 8: the vision endpoint `POST /v1/vision/second-read` is served by the
+  # agent orchestrator against these aliases (disabled by AGENT_VISION_ENABLED=false
+  # by default; no live call verified yet).
+  - model_name: audit-long-doc
+    litellm_params:
+      model: gemini/gemini-3.1-pro
+      api_key: os.environ/GEMINI_API_KEY
+
+  # CHEAP / HIGH-VOLUME — classification, extraction, routing, parallel exploration sub-agents.
+  # Two deployments in one group (LiteLLM shuffles within the group): Haiku 5.5 first, GPT-6
+  # Luna as the in-group alternate. Haiku 5.5: 1M context (index from $0.10/$0.50 per 1M).
+  # GPT-6 Luna: 1.05M context (index $0.10/$0.50 per 1M).
+  - model_name: audit-cheap
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
+  - model_name: audit-cheap
+    litellm_params:
+      model: openai/gpt-6-luna
+      api_key: os.environ/OPENAI_API_KEY
+  # Compatibility alias for the pre-Wave-1 fast model. Same group as audit-cheap.
   - model_name: fast-model
     litellm_params:
-      model: openai/gpt-4o-mini
-      api_key: os.environ/AGENT_LLM_API_KEY
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
 
-# Per-tool/per-model rate limits and circuit-breaker behavior are configured centrally at the
-# gateway so one misbehaving agent can't exhaust the shared LLM resource on behalf of the whole
-# run. These are conservative starting values, tuned once real traffic exists.
+  # OPENAI FALLBACK — the cross-provider equivalent tier for audit-primary.
+  # GPT-6 Sol: 1.05M context, 128K output (index $2/$10 per 1M).
+  - model_name: audit-openai-fallback
+    litellm_params:
+      model: openai/gpt-6-sol
+      api_key: os.environ/OPENAI_API_KEY
+
+  # SELF-HOST / SOVEREIGNTY — Apache 2.0 open-weight, EU-resident endpoints, self-hostable.
+  # Mistral Large 3: 256K context (index $0.50/$1.50 per 1M). Below frontier on hard reasoning;
+  # use where a client mandates a sovereign/self-hosted route, not as a general default.
+  - model_name: audit-sovereign
+    litellm_params:
+      model: mistral/mistral-large-3
+      api_key: os.environ/MISTRAL_API_KEY
+
+  # DEPRECATED LEGACY — GPT-4o, kept only so historical runs and old configs still resolve.
+  # 128K context (index $2.50/$10 per 1M). Never a default, never chosen for new work:
+  # migrate off it — its successors are cheaper and better on every audit dimension.
+  - model_name: gpt-4o-legacy
+    litellm_params:
+      model: openai/gpt-4o
+      api_key: os.environ/OPENAI_API_KEY
+
+  # --- Bedrock `au.` deployment (UNVERIFIED model id — enable only after confirming it) ---
+  # The documented Claude-in-Australia route is a Bedrock inference profile in ap-southeast-2.
+  # The profile id below is a placeholder pattern (`au.anthropic.claude-sonnet-5-5-...`); the
+  # exact id must be confirmed in the AWS Bedrock console for this AWS account before this
+  # deployment is uncommented — a wrong profile id fails closed at call time, it never routes
+  # offshore. When enabled, this deployment joins the audit-primary group and is the ONLY
+  # deployment the AU-only router serves, so AU-only engagements stay in Australia.
+  # - model_name: audit-primary
+  #   litellm_params:
+  #     model: bedrock/au.anthropic.claude-sonnet-5-5-20250929-v1:0
+  #     aws_region_name: ap-southeast-2
+
+# Fallback chains (LiteLLM Router `fallbacks`): ordered, per alias. A failure in a group
+# retries inside the group first (`num_retries`), then walks this chain. The last resort is
+# always the cheap tier, and any fallback use is labelled in the audit trail and the UI —
+# a fallback is a visible degraded-mode event, never a silent model swap. Never fall back to
+# a stronger, dearer model without a budget cap: the escalation alias falls back DOWN to
+# audit-primary, never up to a dearer tier. Cross-provider fallback cannot decrypt the failed
+# deployment's encrypted reasoning — it drops thinking blocks and re-reasons fresh; the
+# `encrypted_content_affinity` pre-call check (below) keeps ordered pairs on the same
+# deployment where the provider supports it, so a same-provider retry preserves reasoning.
+fallbacks:
+  - audit-primary: [audit-openai-fallback, audit-long-doc, audit-cheap]
+  - primary-model: [audit-openai-fallback, audit-long-doc, audit-cheap]
+  - audit-escalation: [audit-primary, audit-openai-fallback]
+  - audit-long-doc: [audit-primary, audit-openai-fallback]
+  - audit-cheap: [audit-primary]
+  - fast-model: [audit-primary]
+  - audit-openai-fallback: [audit-long-doc, audit-cheap]
+  - audit-sovereign: [audit-primary]
+  - gpt-4o-legacy: [audit-primary]
+
+# Separate chains for the two failure kinds LiteLLM distinguishes: a content-policy refusal
+# (the model refused the content — retrying the same model is pointless) and a context-window
+# overflow (the request is too long for this model — only a longer-context model helps).
+content_policy_fallbacks:
+  - audit-primary: [audit-openai-fallback]
+  - primary-model: [audit-openai-fallback]
+  - audit-escalation: [audit-primary]
+  - audit-cheap: [audit-primary]
+  - audit-long-doc: [audit-primary]
+  - audit-openai-fallback: [audit-long-doc]
+  - audit-sovereign: [audit-primary]
+  - gpt-4o-legacy: [audit-primary]
+context_window_fallbacks:
+  - audit-primary: [audit-long-doc, audit-cheap]
+  - primary-model: [audit-long-doc, audit-cheap]
+  - audit-escalation: [audit-long-doc]
+  - audit-cheap: [audit-long-doc]
+  - fast-model: [audit-long-doc]
+  - audit-openai-fallback: [audit-long-doc]
+  - audit-sovereign: [audit-primary]
+  - gpt-4o-legacy: [audit-long-doc]
+
+# Router behaviour (LiteLLM Router `router_settings` equivalent, read by gateway_config.py).
 router_settings:
-  num_retries: 3            # attempts on a gateway timeout / rate limit before the circuit breaker
-                            # opens (surfaced up as a retryable error class).
+  num_retries: 3            # attempts inside a group on timeout / rate limit before fallback.
   timeout: 60               # seconds per model call — a slow branch carries its own timeout.
-  allowed_fails: 3          # circuit-breaker: trip after this many consecutive failures.
+  allowed_fails: 3          # circuit-breaker: cool a deployment after this many failures.
+  cooldown_time: 300        # seconds a failed deployment stays cooled before re-entering rotation.
+  routing_strategy: simple-shuffle  # default; least-busy / latency-based / usage-based /
+                            # cost-based are supported per group by the Router when configured.
+  drop_params: true         # drop provider-unsupported params (e.g. temperature on reasoning
+                            # models) instead of failing the call.
+  # Pre-call checks: `encrypted_content_affinity` keeps an ordered provider pair on the same
+  # deployment where supported, so a same-provider retry preserves encrypted reasoning instead
+  # of dropping it and re-reasoning fresh on a cross-provider fallback.
+  optional_pre_call_checks:
+    - encrypted_content_affinity
+
+# Per-alias provider + credential, for the fail-fast key check and the prompt adapters.
+# `env_var` is the variable LiteLLM reads for this alias's deployments; `provider` is the
+# prompt-adapter family (anthropic | openai | gemini | mistral).
+providers:
+  audit-primary:
+    provider: anthropic
+    env_var: ANTHROPIC_API_KEY
+  primary-model:
+    provider: anthropic
+    env_var: ANTHROPIC_API_KEY
+  audit-escalation:
+    provider: anthropic
+    env_var: ANTHROPIC_API_KEY
+  audit-long-doc:
+    provider: gemini
+    env_var: GEMINI_API_KEY
+  audit-cheap:
+    provider: anthropic
+    env_var: ANTHROPIC_API_KEY
+  fast-model:
+    provider: anthropic
+    env_var: ANTHROPIC_API_KEY
+  audit-openai-fallback:
+    provider: openai
+    env_var: OPENAI_API_KEY
+  audit-sovereign:
+    provider: mistral
+    env_var: MISTRAL_API_KEY
+  gpt-4o-legacy:
+    provider: openai
+    env_var: OPENAI_API_KEY
+
+# Data residency per alias. `global` = the provider's default (direct Claude API is US/global
+# only; OpenAI API is AU storage, NOT AU processing). `au` = documented Australia-resident
+# processing (Bedrock `au.` profile, or an operator-confirmed AU self-host). The AU-only
+# router serves `au` aliases only; until a Bedrock `au.` deployment is enabled above, the
+# AU router is empty and AU-only calls fail closed with a clear error.
+residency:
+  audit-primary:
+    residency: global
+    note: Direct Claude API is US/global only. Bedrock `au.` is the AU route (see above).
+  primary-model:
+    residency: global
+    note: Direct Claude API is US/global only. Bedrock `au.` is the AU route (see above).
+  audit-escalation:
+    residency: global
+    note: Direct Claude API is US/global only.
+  audit-long-doc:
+    residency: global
+    note: Gemini API is global; no documented AU-processing route.
+  audit-cheap:
+    residency: global
+    note: "Direct Claude / OpenAI APIs are global (OpenAI: AU storage, not AU processing)."
+  fast-model:
+    residency: global
+    note: Direct Claude API is US/global only.
+  audit-openai-fallback:
+    residency: global
+    note: OpenAI API is AU storage, not AU processing.
+  audit-sovereign:
+    residency: global
+    note: Mistral API is EU-resident; AU residency only via operator-confirmed AU self-host.
+  gpt-4o-legacy:
+    residency: global
+    note: OpenAI API is AU storage, not AU processing.
+
+# Per-alias prices in USD per million tokens, for the usage ledger's cost accounting and the
+# per-engagement spend limits. INDEX data — see the header note. `index: true` on every entry
+# is the label that keeps these figures from ever being quoted as verified vendor prices.
+pricing:
+  pricing_source: "INDEX — secondary aggregators, Nov–Dec 2026. Re-check the vendor rate card before committing to a price."
+  audit-primary:            # anthropic/claude-sonnet-5-5
+    input_per_million: 2.00
+    output_per_million: 10.00
+    index: true
+  primary-model:            # anthropic/claude-sonnet-5-5
+    input_per_million: 2.00
+    output_per_million: 10.00
+    index: true
+  audit-escalation:         # anthropic/claude-opus-5-5
+    input_per_million: 4.00
+    output_per_million: 20.00
+    index: true
+  audit-long-doc:           # gemini/gemini-3.1-pro (<=200K input tier)
+    input_per_million: 2.00
+    output_per_million: 12.00
+    index: true
+  audit-cheap:              # anthropic/claude-haiku-5-5 (from) / openai/gpt-6-luna
+    input_per_million: 0.10
+    output_per_million: 0.50
+    index: true
+  fast-model:               # anthropic/claude-haiku-5-5
+    input_per_million: 0.10
+    output_per_million: 0.50
+    index: true
+  audit-openai-fallback:    # openai/gpt-6-sol
+    input_per_million: 2.00
+    output_per_million: 10.00
+    index: true
+  audit-sovereign:          # mistral/mistral-large-3
+    input_per_million: 0.50
+    output_per_million: 1.50
+    index: true
+  gpt-4o-legacy:            # openai/gpt-4o — deprecated
+    input_per_million: 2.50
+    output_per_million: 10.00
+    index: true

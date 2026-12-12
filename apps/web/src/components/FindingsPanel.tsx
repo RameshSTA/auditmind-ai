@@ -4,9 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { bffGet, bffPost } from "@/lib/client-api";
-import type { Finding, FindingSeverity } from "@/lib/types";
+import type { Finding, FindingEvidence, FindingSeverity } from "@/lib/types";
 import { useToast } from "@/components/Toast";
+import { ChunkViewer } from "@/components/ChunkViewer";
+import { FindingChallengeBox } from "@/components/FindingChallengePanel";
 import { ErrorNotice, SeverityChip, SkeletonCards, StatusText } from "@/components/ui";
+import { ImageDocumentViewer } from "@/components/ImageDocumentViewer";
+import { ReasoningTracePanel } from "@/components/ReasoningTracePanel";
 
 const SEVERITIES: readonly FindingSeverity[] = ["critical", "high", "medium", "low"];
 
@@ -193,6 +197,17 @@ function FindingCard({ finding, findingsKey }: { finding: Finding; findingsKey: 
             {finding.disposition_reason
               ? ` · rejected: ${finding.disposition_reason}`
               : ""}
+            {finding.ai_model_alias ? (
+              <>
+                {" · "}drafted by {finding.ai_model_alias}
+                {finding.ai_cost_usd === null
+                  ? " · cost unknown (unpriced model)"
+                  : ` · $${finding.ai_cost_usd.toFixed(4)}`}
+                {finding.ai_fallback_used ? (
+                  <span className="text-risk-warning"> · fallback used</span>
+                ) : null}
+              </>
+            ) : null}
           </div>
         </div>
       </div>
@@ -246,6 +261,121 @@ function FindingCard({ finding, findingsKey }: { finding: Finding; findingsKey: 
           ) : null}
         </div>
       ) : null}
+      <FindingEvidenceView
+        engagementId={finding.engagement_id}
+        findingId={finding.id}
+      />
+      <ReasoningTracePanel
+        engagementId={finding.engagement_id}
+        findingId={finding.id}
+      />
+      <FindingChallengeBox finding={finding} />
+    </div>
+  );
+}
+
+/** Wave A — a finding's citations, with image evidence shown in place:
+ * the photographed document's thumbnail and the cited span's page +
+ * bounding box, expandable to the full image viewer. */
+function FindingEvidenceView({
+  engagementId,
+  findingId,
+}: {
+  engagementId: string;
+  findingId: string;
+}) {
+  const [viewingImageId, setViewingImageId] = useState<string | null>(null);
+  const [openChunkId, setOpenChunkId] = useState<string | null>(null);
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["finding-evidence", engagementId, findingId],
+    queryFn: () =>
+      bffGet<FindingEvidence[]>(
+        `/api/bff/engagements/${engagementId}/findings/${findingId}/evidence`,
+      ),
+  });
+  if (isLoading) return <p className="muted mt-4">Loading evidence…</p>;
+  if (error)
+    return (
+      <div className="mt-4">
+        <ErrorNotice error={error} />
+      </div>
+    );
+  if (!data || data.length === 0) {
+    return (
+      <p className="muted mt-4">
+        No evidence attached — this finding is not yet supported by cited source
+        evidence.
+      </p>
+    );
+  }
+  return (
+    <div className="mt-4">
+      <h3>Evidence ({data.length})</h3>
+      <ul className="grid gap-2.5">
+        {data.map((item) => (
+          <li key={item.id} className="card">
+            <p>“{item.citation_text}”</p>
+            <p className="muted mt-1">— source chunk {item.chunk_id.slice(0, 8)}…</p>
+            <div className="mt-2">
+              <button
+                type="button"
+                className="btn"
+                onClick={() =>
+                  setOpenChunkId((old) =>
+                    old === item.chunk_id ? null : item.chunk_id,
+                  )
+                }
+              >
+                {openChunkId === item.chunk_id ? "Hide chunk" : "View chunk"}
+              </button>
+            </div>
+            {openChunkId === item.chunk_id ? (
+              <ChunkViewer
+                engagementId={engagementId}
+                chunkId={item.chunk_id}
+                onClose={() => setOpenChunkId(null)}
+              />
+            ) : null}
+            {item.document_id ? (
+              <div className="mt-2">
+                <p className="muted">
+                  Image evidence — document {item.document_id.slice(0, 8)}…
+                  {item.bbox
+                    ? ` · page ${item.bbox.page_number}, bbox (${item.bbox.x0.toFixed(2)}, ${item.bbox.y0.toFixed(2)})–(${item.bbox.x1.toFixed(2)}, ${item.bbox.y1.toFixed(2)})`
+                    : ""}
+                </p>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={`/api/bff/engagements/${engagementId}/documents/${item.document_id}/preview?kind=thumbnail`}
+                  alt="Image evidence thumbnail"
+                  className="mt-2 max-w-[320px] rounded border"
+                />
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() =>
+                      setViewingImageId((old) =>
+                        old === item.document_id ? null : item.document_id,
+                      )
+                    }
+                  >
+                    {viewingImageId === item.document_id
+                      ? "Hide image viewer"
+                      : "Open image viewer"}
+                  </button>
+                </div>
+                {viewingImageId === item.document_id ? (
+                  <ImageDocumentViewer
+                    engagementId={engagementId}
+                    documentId={item.document_id}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

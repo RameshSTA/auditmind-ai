@@ -64,6 +64,12 @@ class ReportRepository(Protocol):
         write-once-after-create rather than write-once-at-create."""
         ...
 
+    async def set_review(self, *, report_id: str, status: str, reviewed_by: str) -> Report | None:
+        """Records an approval decision (``approved`` / ``rejected``) with the
+        reviewer and time, and returns the updated report (``None`` when the
+        report does not exist)."""
+        ...
+
 
 class ReportFileStorage(Protocol):
     """Where an exported report PDF's bytes live — its own minimal port, not a reuse of
@@ -94,6 +100,38 @@ class ChunkLookup(Protocol):
     """
 
     async def get_engagement_id(self, chunk_id: str) -> str | None: ...
+
+    async def get_chunk_document(self, chunk_id: str) -> tuple[str, str] | None:
+        """The ``(engagement_id, document_id)`` a chunk belongs to, or
+        ``None`` when the chunk does not exist. Wave A: lets
+        ``attach_evidence`` verify that an image document named on the
+        evidence is the document the cited chunk actually came from.
+        Defaults to ``None`` so a lookup that only implements the
+        engagement leg keeps working (image evidence then cannot be
+        verified against the chunk and is refused)."""
+        return None
+
+
+class EvalSummaryLookup(Protocol):
+    """The one thing this context needs from the agent service's eval runs:
+    the latest standing-evaluation summary for an engagement, so every
+    generated report can present the AI evaluation numbers with their date.
+
+    Deliberately its own minimal protocol rather than importing the agent
+    service's port — each bounded context defines the shape of what it needs
+    from another context, not the other context's own port (the same rule
+    ``ChunkLookup`` follows for ``ingestion``).
+
+    Returns the latest ``agent.eval_runs`` row whose aggregate is a standing
+    eval (``aggregate->>'eval_kind' = 'standing'``), or ``None`` when no
+    standing run exists yet. The dict carries ``run_id``, ``created_at``
+    (ISO string), ``case_count``, ``pass_count`` and the run's ``aggregate``
+    verbatim — the renderer reads the per-rule precision/recall and the
+    per-query-type citation accuracy out of it, defensively (a missing key
+    omits that line, never invents a number).
+    """
+
+    async def get_latest_eval_summary(self, engagement_id: str) -> dict[str, Any] | None: ...
 
 
 class AuditTrailRecorder(Protocol):

@@ -40,6 +40,9 @@ class AuditMindError(Exception):
     type_slug: str = "internal-error"
     title: str = "Internal error"
     status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR
+    # Set by errors that tell the client when to come back (429, 503 from an open circuit);
+    # the handler turns it into a ``Retry-After`` header.
+    retry_after_seconds: float | None = None
 
     def __init__(self, detail: str) -> None:
         super().__init__(detail)
@@ -68,6 +71,23 @@ class AuthorizationError(AuditMindError):
     type_slug = "authorization-error"
     title = "Access denied"
     status_code = status.HTTP_403_FORBIDDEN
+
+
+class RateLimitError(AuditMindError):
+    """429 — the caller exceeded a rate limit (per-user, per-engagement, or per-IP).
+
+    Carries ``retry_after_seconds`` so the handler can set the ``Retry-After``
+    header; the RFC 7807 body itself stays the standard shape (the header is
+    the machine-readable part, the body is the human-readable part).
+    """
+
+    type_slug = "rate-limit-exceeded"
+    title = "Too many requests"
+    status_code = status.HTTP_429_TOO_MANY_REQUESTS
+
+    def __init__(self, detail: str, *, retry_after_seconds: float = 60.0) -> None:
+        super().__init__(detail)
+        self.retry_after_seconds = retry_after_seconds
 
 
 def _trace_id_from(request: Request) -> str:
@@ -99,10 +119,16 @@ async def auditmind_error_handler(request: Request, exc: AuditMindError) -> JSON
         detail=exc.detail,
         trace_id=trace_id,
     )
+    headers = (
+        {"Retry-After": str(int(exc.retry_after_seconds))}
+        if exc.retry_after_seconds is not None
+        else None
+    )
     return JSONResponse(
         status_code=exc.status_code,
         content=problem.model_dump(),
         media_type="application/problem+json",
+        headers=headers,
     )
 
 

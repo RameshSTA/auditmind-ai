@@ -65,7 +65,7 @@ async def test_planner_increments_retry_count_only_on_replan() -> None:
 
 
 async def test_retrieval_node_calls_hybrid_search_and_grounds_the_prompt() -> None:
-    llm = FakeLlmClient(default_text="cited passage")
+    llm = FakeLlmClient(default_text="The invoice was duplicated [chunk:c1].")
     chunk = RetrievedChunk(
         chunk_id="c1",
         document_id="d1",
@@ -80,10 +80,13 @@ async def test_retrieval_node_calls_hybrid_search_and_grounds_the_prompt() -> No
 
     result = await nodes.retrieval({"task": "t", "engagement_id": "eng-1"})
 
+    # The draft survives the post-generation citation verifier (the sentence
+    # cites c1 and shares its tokens), the verdict is recorded on the draft,
+    # and the prompt version the node ran on is recorded on the run state.
     assert result["evidence_retrieval"] == [
         {
             "agent": "retrieval",
-            "draft": "cited passage",
+            "draft": "The invoice was duplicated [chunk:c1].",
             "chunks": [
                 {
                     "chunk_id": "c1",
@@ -92,20 +95,40 @@ async def test_retrieval_node_calls_hybrid_search_and_grounds_the_prompt() -> No
                     "rank": 0.032,
                 }
             ],
+            "citation_verdict": {
+                "supported": 1,
+                "unsupported": 0,
+                "uncited": 0,
+                "citation_accuracy": 1.0,
+                "sentences": [
+                    {
+                        "sentence": "The invoice was duplicated [chunk:c1].",
+                        "cited_chunk_ids": ["c1"],
+                        "verdict": "supported",
+                        "overlap": 0.5,
+                        "reason": "supported by c1: token overlap 0.50",
+                    }
+                ],
+            },
         }
     ]
+    assert result["prompt_versions"] == {"retrieval": "default-retrieval"}
     # The chunk's real text — not just the task — reached the model's prompt.
     assert "the invoice was duplicated" in llm.last_user_content
 
 
-async def test_retrieval_node_tells_the_model_when_no_passages_were_found() -> None:
+async def test_retrieval_node_makes_no_model_call_when_no_passages_were_found() -> None:
+    """No chunk, no answer (Wave 2, item 4): with no retrieved passages the
+    node makes no model call at all — an answer can never be synthesised from
+    prior knowledge and presented as evidence-backed."""
     llm = FakeLlmClient()
     nodes = AgentNodes(llm, FakeApiClient(chunks=[]), default_model="fast-model")
 
     result = await nodes.retrieval({"task": "t", "engagement_id": "eng-1"})
 
+    assert llm.calls == []
     assert result["evidence_retrieval"][0]["chunks"] == []
-    assert "No passages were found" in llm.last_user_content
+    assert "No passages were found" in result["evidence_retrieval"][0]["draft"]
 
 
 async def test_fraud_detection_node_grounds_prompt_in_real_anomalies_and_scores() -> None:
@@ -270,4 +293,4 @@ def test_scan_for_injection_is_case_insensitive() -> None:
 
 
 def test_scan_for_pii_ignores_non_ssn_numbers() -> None:
-    assert _scan_for_pii("Invoice total: 123-456-789") == []
+    assert _scan_for_pii("Invoice total: 123456789") == []

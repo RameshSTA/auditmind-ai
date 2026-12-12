@@ -57,6 +57,14 @@ def increment_reducer(existing: int | None, incoming: int) -> int:
     return (existing or 0) + incoming
 
 
+def merge_dict_reducer(existing: dict[str, str] | None, incoming: dict[str, str]) -> dict[str, str]:
+    """Key-wise merge for ``prompt_versions`` — each LLM node records the prompt
+    version its own role ran on, and parallel specialists must not overwrite
+    each other's entry. Later writes for the same role win (a re-plan re-runs
+    the Planner on the then-active version)."""
+    return {**(existing or {}), **incoming}
+
+
 class PlanStep(TypedDict):
     """One sub-task in the Planner's decomposition.
 
@@ -101,3 +109,6 @@ class AgentState(TypedDict, total=False):
     final_output: dict[str, Any]  # set once (Report Generation Agent)
     submitted_finding_id: str  # overwrite (Guardrail-out — the real apps/api finding this run's
     # evidence was written to via submit_finding_draft, if the scan came back clean; empty if not)
+    prompt_versions: dict[str, str]  # merge (every LLM node records the prompt
+    # version its role ran on — role value → version id, or "default-<role>" for
+    # the hardcoded fallback; the provenance endpoint reads this channel)

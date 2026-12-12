@@ -83,8 +83,10 @@ async def seeded_engagement(admin_engine: AsyncEngine) -> AsyncIterator[dict[str
     yield ids
 
     async with admin_engine.begin() as conn:
-        await conn.execute(text("DELETE FROM ingestion.chunks"))
-        await conn.execute(text("DELETE FROM ingestion.documents"))
+        await conn.execute(text("TRUNCATE ingestion.chunks, ingestion.documents CASCADE"))
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE entra_object_id = :oid"),
@@ -110,9 +112,7 @@ def client(
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_HOST", os.environ.get("AUDITMIND_TEST_DB_HOST", "localhost")
     )
-    monkeypatch.setenv(
-        "AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433")
-    )
+    monkeypatch.setenv("AUDITMIND_DATABASE_PORT", os.environ.get("AUDITMIND_TEST_DB_PORT", "5433"))
     monkeypatch.setenv(
         "AUDITMIND_DATABASE_NAME", os.environ.get("AUDITMIND_TEST_DB_NAME", "auditmind_dev")
     )

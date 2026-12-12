@@ -107,11 +107,19 @@ class FakeLlmClient:
     smart_defaults: bool = False
     calls: list[tuple[str, int]] = field(default_factory=list)
     message_calls: list[list[PromptMessage]] = field(default_factory=list)
+    last_residency: str | None = None
 
     async def complete(
-        self, *, messages: list[PromptMessage], model: str, max_tokens: int = 1024
+        self,
+        *,
+        messages: list[PromptMessage],
+        model: str,
+        max_tokens: int = 1024,
+        temperature: float | None = None,
+        residency: str | None = None,
     ) -> ModelResponse:
         self.calls.append((model, len(messages)))
+        self.last_residency = residency
         self.message_calls.append(messages)
         if self.responses:
             text = self.responses.pop(0)
@@ -155,6 +163,8 @@ class FakeApiClient:
     risk_scores: list[dict[str, object]] = field(default_factory=list)
     vendors: list[dict[str, object]] = field(default_factory=list)
     submitted: list[dict[str, object]] = field(default_factory=list)
+    templates: list[dict[str, object]] = field(default_factory=list)
+    query_results: dict[str, object] = field(default_factory=dict)
     next_finding_id: str = "finding-1"
 
     async def hybrid_search(
@@ -170,6 +180,9 @@ class FakeApiClient:
         description: str,
         severity: str,
         evidence: list[RetrievedChunk],
+        ai_model: str | None = None,
+        ai_cost_usd: float | None = None,
+        ai_fallback_used: bool = False,
     ) -> str:
         self.submitted.append(
             {
@@ -178,6 +191,9 @@ class FakeApiClient:
                 "description": description,
                 "severity": severity,
                 "evidence": evidence,
+                "ai_model": ai_model,
+                "ai_cost_usd": ai_cost_usd,
+                "ai_fallback_used": ai_fallback_used,
             }
         )
         return self.next_finding_id
@@ -190,3 +206,11 @@ class FakeApiClient:
 
     async def list_vendors(self, *, engagement_id: str) -> list[dict[str, object]]:
         return self.vendors
+
+    async def list_query_templates(self, *, engagement_id: str) -> list[dict[str, object]]:
+        return self.templates
+
+    async def run_sql_template(
+        self, *, engagement_id: str, template_key: str, params: dict[str, object]
+    ) -> dict[str, object]:
+        return dict(self.query_results)

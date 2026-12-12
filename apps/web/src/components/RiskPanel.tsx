@@ -1,10 +1,19 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import React, { useRef, useState } from "react";
 
-import { bffGet, bffPost } from "@/lib/client-api";
-import type { Anomaly, ModelValidationResult, RiskScore, TransactionRecord } from "@/lib/types";
+import { bffGet, bffPost, bffUpload } from "@/lib/client-api";
+import type {
+  Anomaly,
+  FeedbackSummary,
+  ModelValidationResult,
+  RiskScore,
+  RuleConfig,
+  TransactionFileImportResult,
+  TransactionRecord,
+} from "@/lib/types";
+import { MlExplanationBox } from "@/components/MlExplanation";
 import { useToast } from "@/components/Toast";
 import { ErrorNotice, SeverityChip, SkeletonCards, SkeletonTable, StatusText } from "@/components/ui";
 
@@ -13,6 +22,7 @@ export function RiskPanel({ engagementId }: { engagementId: string }) {
     <div className="panel-stack">
       <TransactionsSection engagementId={engagementId} />
       <AnomaliesSection engagementId={engagementId} />
+      <FeedbackSection engagementId={engagementId} />
       <RiskScoresSection engagementId={engagementId} />
       <ModelValidationSection engagementId={engagementId} />
     </div>
@@ -29,6 +39,9 @@ function TransactionsSection({ engagementId }: { engagementId: string }) {
   const toast = useToast();
   const [draft, setDraft] = useState("");
   const [parseError, setParseError] = useState<string | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [fileResult, setFileResult] = useState<TransactionFileImportResult | null>(null);
+  const [fileImportError, setFileImportError] = useState<unknown>(null);
 
   const transactionsKey = ["transactions", engagementId];
   const { data, isLoading, error } = useQuery({
@@ -47,6 +60,28 @@ function TransactionsSection({ engagementId }: { engagementId: string }) {
       void queryClient.invalidateQueries({ queryKey: transactionsKey });
       void queryClient.invalidateQueries({ queryKey: ["model-validation", engagementId] });
     },
+  });
+
+  const importFile = useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return bffUpload<TransactionFileImportResult>(
+        `/api/bff/engagements/${engagementId}/transactions/import-file`,
+        form,
+      );
+    },
+    onSuccess: (result) => {
+      setFileResult(result);
+      setFileImportError(null);
+      if (fileInput.current) fileInput.current.value = "";
+      toast.show(
+        `Imported ${result.imported_count} of ${result.total_rows} rows from "${result.filename}".`,
+      );
+      void queryClient.invalidateQueries({ queryKey: transactionsKey });
+      void queryClient.invalidateQueries({ queryKey: ["model-validation", engagementId] });
+    },
+    onError: (err) => setFileImportError(err),
   });
 
   function handleImport() {
@@ -70,9 +105,73 @@ function TransactionsSection({ engagementId }: { engagementId: string }) {
       <h2>Transactions</h2>
       <p className="lede mt-1">
         Bulk-imported transaction records — the source data the rule engine and the fraud-scoring
-        ensemble below both read. There is no ERP connector yet, so this JSON paste is the only
-        way transaction data enters the platform.
+        ensemble below both read. CSV or Excel is the working import path; Xero and MYOB live
+        sync is not wired yet, so the JSON paste below is the fallback for hand-built records.
       </p>
+
+      <div className="card mt-4 mb-4">
+        <label className="kicker" htmlFor="tx-file-upload">
+          Import transactions from file (CSV or Excel)
+        </label>
+        <p className="muted mt-1">
+          Required columns: vendor, invoice_no, date, amount, bank_account. Optional: currency,
+          description. Bad rows are rejected with reasons and the valid rows still import;
+          re-importing the same file rejects rows already in this engagement as duplicates.
+        </p>
+        <div className="mt-1.5 flex flex-wrap gap-2.5">
+          <input
+            id="tx-file-upload"
+            ref={fileInput}
+            type="file"
+            accept=".csv,.xlsx"
+            className="field max-w-[360px]"
+          />
+          <button
+            className="btn btn-primary"
+            disabled={importFile.isPending}
+            onClick={() => {
+              const file = fileInput.current?.files?.[0];
+              if (file) importFile.mutate(file);
+            }}
+          >
+            {importFile.isPending ? "Importing…" : "Import file"}
+          </button>
+        </div>
+        {fileImportError ? (
+          <div className="mt-3">
+            <ErrorNotice error={fileImportError} />
+          </div>
+        ) : null}
+        {fileResult ? (
+          <div className="mt-3">
+            <p>
+              Imported {fileResult.imported_count} of {fileResult.total_rows} rows from
+              &ldquo;{fileResult.filename}&rdquo;.
+              {fileResult.rejected_rows.length > 0
+                ? ` ${fileResult.rejected_rows.length} row${fileResult.rejected_rows.length === 1 ? "" : "s"} rejected.`
+                : " No rows rejected."}
+            </p>
+            {fileResult.rejected_rows.length > 0 ? (
+              <table className="data mt-2">
+                <thead>
+                  <tr>
+                    <th>Row</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fileResult.rejected_rows.map((row) => (
+                    <tr key={row.row_number}>
+                      <td className="mono">{row.row_number}</td>
+                      <td>{row.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
 
       <div className="card mt-4 mb-4">
         <label className="kicker" htmlFor="tx-import">
@@ -277,15 +376,21 @@ function AnomalyCard({ anomaly, anomaliesKey }: { anomaly: Anomaly; anomaliesKey
   const toast = useToast();
   const invalidate = () => cardQueryClient.invalidateQueries({ queryKey: anomaliesKey });
 
+  const [askingReason, setAskingReason] = useState(false);
+  const [dismissReason, setDismissReason] = useState("");
+
   const disposition = useMutation({
-    mutationFn: (status: "true_positive" | "false_positive") =>
+    mutationFn: (input: { status: "true_positive" | "false_positive"; reason?: string }) =>
       bffPost<Anomaly>(
         `/api/bff/engagements/${anomaly.engagement_id}/anomalies/${anomaly.id}/disposition`,
-        { status },
+        input,
       ),
-    onSuccess: (_updated, status) => {
-      toast.show(`Anomaly marked ${status === "true_positive" ? "true positive" : "false positive"}.`);
+    onSuccess: (_updated, input) => {
+      toast.show(
+        `Anomaly marked ${input.status === "true_positive" ? "true positive" : "false positive"}.`,
+      );
       void invalidate();
+      void cardQueryClient.invalidateQueries({ queryKey: ["feedback-summary", anomaly.engagement_id] });
     },
   });
 
@@ -301,22 +406,56 @@ function AnomalyCard({ anomaly, anomaliesKey }: { anomaly: Anomaly; anomaliesKey
         </span>
       </div>
       <AnomalyDetails anomaly={anomaly} />
-      {isOpen ? (
+      {anomaly.disposition_reason ? (
+        <p className="muted mt-2 text-[13px]">Disposition reason: {anomaly.disposition_reason}</p>
+      ) : null}
+      {isOpen && !askingReason ? (
         <div className="mt-3 flex flex-wrap gap-2.5">
           <button
             className="btn btn-primary"
-            onClick={() => disposition.mutate("true_positive")}
+            onClick={() => disposition.mutate({ status: "true_positive" })}
             disabled={disposition.isPending}
           >
             Confirm
           </button>
-          <button
-            className="btn"
-            onClick={() => disposition.mutate("false_positive")}
-            disabled={disposition.isPending}
-          >
+          <button className="btn" onClick={() => setAskingReason(true)} disabled={disposition.isPending}>
             Dismiss
           </button>
+        </div>
+      ) : null}
+      {isOpen && askingReason ? (
+        <div className="mt-3 grid gap-2">
+          <label className="text-[13px] font-semibold" htmlFor={`dismiss-reason-${anomaly.id}`}>
+            Why is this a false positive? A reason is required — it feeds the feedback loop.
+          </label>
+          <textarea
+            id={`dismiss-reason-${anomaly.id}`}
+            className="input"
+            rows={2}
+            value={dismissReason}
+            onChange={(event) => setDismissReason(event.target.value)}
+            placeholder="e.g. Legitimate split payment — two invoices, one vendor, paid on schedule."
+          />
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              className="btn btn-primary"
+              onClick={() =>
+                disposition.mutate({ status: "false_positive", reason: dismissReason.trim() })
+              }
+              disabled={disposition.isPending || dismissReason.trim().length === 0}
+            >
+              Dismiss with reason
+            </button>
+            <button
+              className="btn"
+              onClick={() => {
+                setAskingReason(false);
+                setDismissReason("");
+              }}
+            >
+              Cancel
+            </button>
+          </div>
         </div>
       ) : null}
       {disposition.error ? (
@@ -325,6 +464,141 @@ function AnomalyCard({ anomaly, anomaliesKey }: { anomaly: Anomaly; anomaliesKey
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Feedback loop — what auditor dispositions say about the rules, and the threshold suggestions
+ * those dispositions support. Suggestions are proposals only: thresholds never auto-adjust, and
+ * approving one writes it into the rule-config store (audit-logged) for the next scan.
+ */
+function FeedbackSection({ engagementId }: { engagementId: string }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const summaryKey = ["feedback-summary", engagementId];
+  const { data, isLoading, error } = useQuery({
+    queryKey: summaryKey,
+    queryFn: () =>
+      bffGet<FeedbackSummary>(`/api/bff/engagements/${engagementId}/risk/feedback-summary`),
+  });
+  const configsQuery = useQuery({
+    queryKey: ["rule-configs", engagementId],
+    queryFn: () => bffGet<RuleConfig[]>(`/api/bff/engagements/${engagementId}/risk/rule-configs`),
+  });
+  const approve = useMutation({
+    mutationFn: (suggestion: { rule: string; parameter: string; suggested_value: number | null }) =>
+      bffPost<RuleConfig>(
+        `/api/bff/engagements/${engagementId}/risk/feedback-suggestions/approve`,
+        suggestion,
+      ),
+    onSuccess: (approved) => {
+      toast.show(`Threshold approved for ${approved.rule}. Applies to the next scan.`);
+      void queryClient.invalidateQueries({ queryKey: summaryKey });
+      void queryClient.invalidateQueries({ queryKey: ["rule-configs", engagementId] });
+      void queryClient.invalidateQueries({ queryKey: ["anomalies", engagementId] });
+    },
+  });
+
+  return (
+    <section>
+      <h2>Feedback loop</h2>
+      <p className="lede mt-1">
+        Auditor dispositions feed back into the thresholds: confirm or dismiss anomalies above
+        (dismissals need a reason) and this section shows the false-positive rate per rule and
+        the threshold change the dispositions support — as a suggestion for a human to approve,
+        never a silent auto-tune.
+      </p>
+      {isLoading ? <p className="muted mt-4">Loading feedback…</p> : null}
+      {error ? (
+        <div className="mt-4">
+          <ErrorNotice error={error} />
+        </div>
+      ) : null}
+      {data && data.feedback.length > 0 ? (
+        <table className="data mt-4" aria-label="Disposition feedback per rule">
+          <thead>
+            <tr>
+              <th>Rule</th>
+              <th>Flagged</th>
+              <th>Confirmed</th>
+              <th>Dismissed</th>
+              <th>Still open</th>
+              <th>False-positive rate</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.feedback.map((entry) => (
+              <tr key={entry.rule}>
+                <td>{entry.rule}</td>
+                <td>{entry.total}</td>
+                <td>{entry.confirmed}</td>
+                <td>{entry.dismissed}</td>
+                <td>{entry.still_open}</td>
+                <td>
+                  {entry.false_positive_rate === null
+                    ? "— no decisions yet"
+                    : `${(entry.false_positive_rate * 100).toFixed(0)}%`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {data && data.suggestions.length > 0 ? (
+        <div className="mt-4 grid gap-3">
+          {data.suggestions.map((suggestion) => (
+            <div className="card" key={`${suggestion.rule}-${suggestion.parameter}`}>
+              <strong>
+                Suggested: {suggestion.rule} — {suggestion.parameter} →{" "}
+                {suggestion.suggested_value === null ? "—" : suggestion.suggested_value}
+              </strong>
+              <p className="muted mt-1.5 text-[13px]">
+                {suggestion.rationale} {suggestion.basis}
+              </p>
+              <p className="muted mt-1 text-[13px]">
+                Current value: {suggestion.current_value} · Status: {suggestion.status}
+              </p>
+              {suggestion.suggested_value !== null ? (
+                <button
+                  className="btn btn-primary mt-2.5"
+                  onClick={() => approve.mutate(suggestion)}
+                  disabled={approve.isPending}
+                >
+                  {approve.isPending ? "Approving…" : "Approve threshold"}
+                </button>
+              ) : (
+                <p className="muted mt-2 text-[13px]">
+                  No numeric proposal — this rule&apos;s threshold is not tunable from feedback.
+                </p>
+              )}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {approve.error ? (
+        <div className="mt-3">
+          <ErrorNotice error={approve.error} />
+        </div>
+      ) : null}
+      {configsQuery.data && configsQuery.data.length > 0 ? (
+        <div className="mt-4">
+          <h3>Approved overrides</h3>
+          <ul className="mt-1.5 grid gap-1">
+            {configsQuery.data.map((config) => (
+              <li key={config.rule} className="text-[13px]">
+                <span className="mono">{config.rule}</span> —{" "}
+                {Object.entries(config.config)
+                  .map(([key, value]) => `${key} = ${value}`)
+                  .join(", ")}{" "}
+                <span className="muted">
+                  (by {config.updated_by ?? "—"} · {new Date(config.updated_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })})
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -420,32 +694,35 @@ function RiskScoreRow({ score }: { score: RiskScore }) {
           <strong>{score.score}</strong>
         </td>
         <td className="mono">{score.score_version}</td>
-        <td className="muted">{new Date(score.computed_at).toLocaleString()}</td>
+        <td className="muted">{new Date(score.computed_at).toLocaleString("en-AU", { dateStyle: "medium", timeStyle: "short" })}</td>
         <td>
-          {signalEntries.length > 0 ? (
-            <button className="btn" onClick={() => setExpanded((v) => !v)}>
-              {expanded ? "Hide breakdown" : "Why this score?"}
-            </button>
-          ) : null}
+          <button className="btn" onClick={() => setExpanded((v) => !v)}>
+            {expanded ? "Hide breakdown" : "Why this score?"}
+          </button>
         </td>
       </tr>
-      {expanded && signalEntries.length > 0 ? (
+      {expanded ? (
         <tr>
           <td colSpan={5}>
             <div className="card fade-in max-w-[480px]">
-              <div className="kicker mb-2.5">
-                Contributing signals — only signals that could actually be computed for this
-                subject are shown; a signal missing here means it wasn&apos;t excluded as zero, it
-                genuinely wasn&apos;t available (e.g. below the ML minimum sample size).
-              </div>
-              {signalEntries.map(([name, factor]) => (
-                <div key={name} className="flex justify-between gap-4 py-1.5">
-                  <span className="mono">{SIGNAL_LABELS[name] ?? name}</span>
-                  <span className="mono muted">
-                    value {factor.value} · weight {factor.weight}
-                  </span>
-                </div>
-              ))}
+              {signalEntries.length > 0 ? (
+                <>
+                  <div className="kicker mb-2.5">
+                    Contributing signals — only signals that could actually be computed for this
+                    subject are shown; a signal missing here means it wasn&apos;t excluded as zero, it
+                    genuinely wasn&apos;t available (e.g. below the ML minimum sample size).
+                  </div>
+                  {signalEntries.map(([name, factor]) => (
+                    <div key={name} className="flex justify-between gap-4 py-1.5">
+                      <span className="mono">{SIGNAL_LABELS[name] ?? name}</span>
+                      <span className="mono muted">
+                        value {factor.value} · weight {factor.weight}
+                      </span>
+                    </div>
+                  ))}
+                </>
+              ) : null}
+              <MlExplanationBox engagementId={score.engagement_id} scoreId={score.id} />
             </div>
           </td>
         </tr>

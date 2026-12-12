@@ -54,6 +54,20 @@ services:
       timeout: 5s
       retries: 5
 
+  # Shared state for rate limiting across API replicas (AUDITMIND_RATE_LIMIT_BACKEND=redis).
+  # No persistence on purpose: counters are disposable, and the API falls back to its in-memory
+  # limiter if Redis is unreachable.
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   migrate:
     build:
       context: ./apps/api
@@ -100,6 +114,8 @@ services:
     environment:
       AGENT_ENVIRONMENT: dev
       AGENT_LOG_LEVEL: INFO
+      AGENT_RATE_LIMIT_BACKEND: redis
+      AGENT_REDIS_URL: "redis://redis:6379/1"
       # Same "unset in local dev, set to exercise auth" posture apps/api's ENTRA_* vars document
       # above — this service validates the identical platform-wide Entra tenant's tokens
       # (shared/auth.py), just as its own, separately-configured settings (ADR-001).
@@ -132,6 +148,8 @@ services:
         condition: service_healthy
       agent-migrate:
         condition: service_completed_successfully
+      redis:
+        condition: service_healthy
 
   api:
     build:
@@ -167,6 +185,11 @@ services:
       # Observability — `otel-collector`, not `localhost`, same
       # container-to-container hostname convention as postgres/neo4j above.
       AUDITMIND_OTEL_EXPORTER_ENDPOINT: "otel-collector:4317"
+      # Shared rate-limit counters and idempotency keys, so the stack behaves the same with one
+      # replica or several.
+      AUDITMIND_RATE_LIMIT_BACKEND: redis
+      AUDITMIND_REDIS_URL: "redis://redis:6379/0"
+      AUDITMIND_IDEMPOTENCY_BACKEND: postgres
     volumes:
       - blob_storage:/data/blobs
     ports:
@@ -174,12 +197,73 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
       neo4j:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
       otel-collector:
         condition: service_started
+
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    environment:
+      AUDITMIND_ENVIRONMENT: dev
+      AUDITMIND_LOG_LEVEL: INFO
+      # Entra ID values are left empty on purpose in local dev — this increment's auth middleware
+      # requires them to be set to validate tokens; unset them to develop against /healthz and
+      # /readyz only, or set them to point at a real (or emulated) Entra tenant to exercise auth.
+      AUDITMIND_ENTRA_TENANT_ID: ""
+      AUDITMIND_ENTRA_CLIENT_ID: ""
+      AUDITMIND_ENTRA_ISSUER: ""
+      AUDITMIND_ENTRA_JWKS_URI: ""
+      # The least-privilege role `migrate` (above) creates and grants — never the superuser
+      # `auditmind` role Postgres itself is configured with.
+      AUDITMIND_DATABASE_HOST: postgres
+      AUDITMIND_DATABASE_PORT: "5432"
+      AUDITMIND_DATABASE_NAME: auditmind
+      AUDITMIND_DATABASE_APP_USER: auditmind_app
+      AUDITMIND_DATABASE_APP_PASSWORD: "auditmind_app_local_dev_only"
+      # Knowledge Graph context — `neo4j`, not `localhost`, is the
+      # right hostname here: container-to-container traffic on the compose network, the same
+      # `postgres`-not-`localhost` pattern the database settings above already use.
+      AUDITMIND_NEO4J_URI: "bolt://neo4j:7687"
+      AUDITMIND_NEO4J_USER: neo4j
+      AUDITMIND_NEO4J_PASSWORD: "auditmind_local_dev_only"
+      # Local filesystem stand-in for Azure Blob Storage — mounted as
+      # a named volume below so uploaded evidence survives a container restart, the same
+      # guarantee `postgres_data` gives the database.
+      AUDITMIND_BLOB_STORAGE_ROOT: /data/blobs
+      # Observability — `otel-collector`, not `localhost`, same
+      # container-to-container hostname convention as postgres/neo4j above.
+      AUDITMIND_OTEL_EXPORTER_ENDPOINT: "otel-collector:4317"
+      # Shared rate-limit counters and idempotency keys, so the stack behaves the same with one
+      # replica or several.
+      AUDITMIND_RATE_LIMIT_BACKEND: redis
+      AUDITMIND_REDIS_URL: "redis://redis:6379/0"
+      AUDITMIND_IDEMPOTENCY_BACKEND: postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      neo4j:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+      otel-collector:
+        condition: service_started
+    # The image entrypoint drops root first; this only replaces the default uvicorn command.
+    command: ["python", "/scripts/run_worker.py"]
+    healthcheck:
+      disable: true # the image check probes the HTTP port, which the worker does not serve
+    volumes:
+      - blob_storage:/data/blobs
+      - ./scripts:/scripts:ro
+    restart: unless-stopped
 
   otel-collector:
     # `-contrib`, not the core image — the `prometheusremotewrite` exporter this config uses
@@ -209,6 +293,7 @@ services:
       - "--web.enable-remote-write-receiver"
     volumes:
       - ./infra/docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/docker/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
       - prometheus_data:/prometheus
     ports:
       - "9090:9090"

@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from auditmind_api.shared.orm_base import Base
@@ -40,6 +41,9 @@ class FindingModel(Base):
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     disposition_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    ai_model_alias: Mapped[str | None] = mapped_column(String, nullable=True)
+    ai_cost_usd: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ai_fallback_used: Mapped[bool] = mapped_column(nullable=False, default=False)
 
 
 class FindingEvidenceModel(Base):
@@ -60,6 +64,13 @@ class FindingEvidenceModel(Base):
         UUID(as_uuid=True), ForeignKey("ingestion.chunks.id"), nullable=False
     )
     citation_text: Mapped[str] = mapped_column(Text, nullable=False)
+    # Wave A — image evidence: the image document behind the citation and
+    # the cited span's bounding box on its page (JSONB, nullable — text
+    # evidence and pre-Wave-A rows have neither).
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("ingestion.documents.id"), nullable=True
+    )
+    bbox: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -84,6 +95,11 @@ class ReportModel(Base):
     body_markdown: Mapped[str] = mapped_column(Text, nullable=False)
     # Null until the PDF is first exported (rendered lazily on request), then stable.
     exported_uri: Mapped[str | None] = mapped_column(String, nullable=True)
+    # Approval state (Phase 5): a generated report starts as a draft; the
+    # reviewer and review time are recorded here and in the audit trail.
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ReportFindingModel(Base):

@@ -116,6 +116,9 @@ async def two_users_two_engagements(
     yield ids
 
     async with admin_engine.begin() as conn:
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :b)"),
@@ -248,6 +251,9 @@ async def two_users_same_engagement(
     yield ids
 
     async with admin_engine.begin() as conn:
+        # Wipe everything scoped to an engagement (audit events, pipeline runs, documents, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(text("DELETE FROM identity.engagement_members"))
         await conn.execute(
             text("DELETE FROM identity.users WHERE id IN (:a, :c)"),
@@ -274,9 +280,7 @@ async def test_member_sees_the_full_roster_of_their_own_engagement(
             {"uid": two_users_same_engagement["user_a"]},
         )
         result = await conn.execute(
-            text(
-                "SELECT user_id FROM identity.engagement_members WHERE engagement_id = :eng_id"
-            ),
+            text("SELECT user_id FROM identity.engagement_members WHERE engagement_id = :eng_id"),
             {"eng_id": two_users_same_engagement["engagement"]},
         )
         seen_user_ids = {str(row.user_id) for row in result.all()}
@@ -300,9 +304,7 @@ async def test_member_cannot_see_another_engagements_roster(
             {"uid": two_users_two_engagements["user_a"]},
         )
         result = await conn.execute(
-            text(
-                "SELECT user_id FROM identity.engagement_members WHERE engagement_id = :eng_id"
-            ),
+            text("SELECT user_id FROM identity.engagement_members WHERE engagement_id = :eng_id"),
             {"eng_id": two_users_two_engagements["engagement_2"]},
         )
         rows = result.all()

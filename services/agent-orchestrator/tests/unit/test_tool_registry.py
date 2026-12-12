@@ -43,7 +43,7 @@ def test_tools_for_agent_empty_for_a_role_with_no_registered_tools() -> None:
     assert tools_for_agent(AgentRole.CONTEXT_ENGINEERING) == frozenset()
 
 
-def test_copilot_actions_role_may_call_every_direct_action_tool() -> None:
+def test_ray_actions_role_may_call_every_direct_action_tool() -> None:
     for tool_name in (
         "import_transactions",
         "run_risk_scan",
@@ -52,11 +52,11 @@ def test_copilot_actions_role_may_call_every_direct_action_tool() -> None:
         "generate_report",
         "generate_embeddings",
     ):
-        assert is_tool_allowed(tool_name=tool_name, agent=AgentRole.COPILOT_ACTIONS) is True
+        assert is_tool_allowed(tool_name=tool_name, agent=AgentRole.RAY_ACTIONS) is True
 
 
 def test_direct_action_tools_not_allowed_for_an_evidence_specialist() -> None:
-    """The new AI Copilot action tools are scoped to their own role, not folded into an existing
+    """The new Ray action tools are scoped to their own role, not folded into an existing
     evidence specialist's grant — a specialist mid-investigation should never be able to trigger a
     data-mutating action like importing transactions."""
     assert is_tool_allowed(tool_name="run_risk_scan", agent=AgentRole.FRAUD_DETECTION) is False

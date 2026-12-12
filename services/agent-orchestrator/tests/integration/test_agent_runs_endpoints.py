@@ -111,6 +111,9 @@ async def engagement_with_auditor(admin_engine: AsyncEngine) -> AsyncIterator[di
     yield ids
 
     async with admin_engine.begin() as conn:
+        # Clear everything scoped to these engagements first (runs, hitl, the LLM usage ledger, ...)
+        # so teardown never trips over rows a newer feature wrote.
+        await conn.execute(text("TRUNCATE identity.engagements CASCADE"))
         await conn.execute(
             text("DELETE FROM agent.hitl_interrupts WHERE engagement_id = :e"),
             {"e": ids["engagement"]},

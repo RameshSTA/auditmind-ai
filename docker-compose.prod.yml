@@ -1,0 +1,243 @@
+# Evidline — PRODUCTION stack.
+#
+#   scripts/deploy/setup-env.sh            # once: generates .env.prod with strong random secrets
+#   docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build   (project: evidline)
+#
+# Differences from the dev docker-compose.yml, all deliberate:
+#   * ONLY Caddy publishes ports (80/443). Postgres, Neo4j, Redis, the API, the agent and the web
+#     app live on a private network and are unreachable from outside.
+#   * Every secret comes from the env file; `${VAR:?}` makes compose refuse to start if one is
+#     missing, so there is no silent fallback to a dev password.
+#   * AUDITMIND_ENVIRONMENT=prod / AGENT_ENVIRONMENT=prod: the API's startup guard refuses dev-auth.
+#   * Real sign-in: the web BFF signs short-lived tokens with its own key; the API and agent
+#     validate them against the BFF's JWKS (see apps/web/src/server/access-token.ts).
+#   * restart: unless-stopped everywhere; log rotation so disks cannot fill silently.
+name: evidline # own project => own volumes; never touches the dev stack's data
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
+x-api-env: &api-env
+  AUDITMIND_ENVIRONMENT: prod
+  AUDITMIND_LOG_LEVEL: INFO
+  AUDITMIND_ENTRA_TENANT_ID: auditmind
+  AUDITMIND_ENTRA_CLIENT_ID: ${BFF_AUDIENCE:-auditmind-api}
+  AUDITMIND_ENTRA_ISSUER: ${BFF_ISSUER:-auditmind-bff}
+  AUDITMIND_ENTRA_JWKS_URI: http://web:3000/api/auth/jwks
+  AUDITMIND_DATABASE_HOST: postgres
+  AUDITMIND_DATABASE_PORT: "5432"
+  AUDITMIND_DATABASE_NAME: auditmind
+  AUDITMIND_DATABASE_APP_USER: auditmind_app
+  AUDITMIND_DATABASE_APP_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+  AUDITMIND_NEO4J_URI: bolt://neo4j:7687
+  AUDITMIND_NEO4J_USER: neo4j
+  AUDITMIND_NEO4J_PASSWORD: ${NEO4J_PASSWORD:?set NEO4J_PASSWORD}
+  AUDITMIND_BLOB_STORAGE_ROOT: /data/blobs
+  AUDITMIND_OTEL_EXPORTER_ENDPOINT: otel-collector:4317
+  AUDITMIND_RATE_LIMIT_BACKEND: redis
+  AUDITMIND_REDIS_URL: redis://redis:6379/0
+  AUDITMIND_IDEMPOTENCY_BACKEND: postgres
+  AUDITMIND_EXPERIMENTAL_FEATURES_ENABLED: ${EXPERIMENTAL_FEATURES:-true}
+  AUDITMIND_SELF_SIGNUP_ENABLED: ${SELF_SIGNUP_ENABLED:-true}
+  AUDITMIND_WEBAUTHN_RP_ID: ${WEBAUTHN_RP_ID:-localhost}
+  AUDITMIND_WEBAUTHN_ORIGIN: ${WEBAUTHN_ORIGIN:-http://localhost:8080}
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS (your domain, or http://localhost for a local test)}
+    volumes:
+      - ./infra/prod/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      web:
+        condition: service_healthy
+    logging: *logging
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      AUDITMIND_API_BASE_URL: http://api:8000
+      AUDITMIND_AGENT_API_BASE_URL: http://agent-orchestrator:8000
+      AUDITMIND_SESSION_SECRET: ${SESSION_SECRET:?set SESSION_SECRET}
+      AUDITMIND_BFF_SIGNING_KEY: ${BFF_SIGNING_KEY:?set BFF_SIGNING_KEY}
+      AUDITMIND_BFF_ISSUER: ${BFF_ISSUER:-auditmind-bff}
+      AUDITMIND_BFF_AUDIENCE: ${BFF_AUDIENCE:-auditmind-api}
+    read_only: true
+    tmpfs: ["/tmp", "/app/.next/cache"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    logging: *logging
+
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment: *api-env
+    volumes:
+      - blob_storage:/data/blobs
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  worker:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment: *api-env
+    command: ["python", "/scripts/run_worker.py"]
+    healthcheck:
+      disable: true
+    volumes:
+      - blob_storage:/data/blobs
+      - ./scripts:/scripts:ro
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      neo4j: { condition: service_healthy }
+    logging: *logging
+
+  agent-orchestrator:
+    build:
+      context: ./services/agent-orchestrator
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      AGENT_ENVIRONMENT: prod
+      AGENT_LOG_LEVEL: INFO
+      AGENT_EXPERIMENTAL_FEATURES_ENABLED: ${EXPERIMENTAL_FEATURES:-true}
+      AGENT_RATE_LIMIT_BACKEND: redis
+      AGENT_REDIS_URL: redis://redis:6379/1
+      AGENT_ENTRA_TENANT_ID: auditmind
+      AGENT_ENTRA_CLIENT_ID: ${BFF_AUDIENCE:-auditmind-api}
+      AGENT_ENTRA_ISSUER: ${BFF_ISSUER:-auditmind-bff}
+      AGENT_ENTRA_JWKS_URI: http://web:3000/api/auth/jwks
+      AGENT_DATABASE_HOST: postgres
+      AGENT_DATABASE_PORT: "5432"
+      AGENT_DATABASE_NAME: auditmind
+      AGENT_DATABASE_APP_USER: auditmind_app
+      AGENT_DATABASE_APP_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+      AGENT_CORE_API_BASE_URL: http://api:8000
+      # The model gateway (config/litellm.yaml) reads the provider's own variable, so that is what
+      # must reach the container. AGENT_LLM_API_KEY mirrors it for the service's readiness check.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_LLM_API_KEY: ${ANTHROPIC_API_KEY:-}
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      agent-migrate: { condition: service_completed_successfully }
+    logging: *logging
+
+  migrate:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    environment:
+      AUDITMIND_MIGRATION_DATABASE_URL: postgresql+asyncpg://auditmind:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/auditmind
+      AUDITMIND_APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    entrypoint: ["alembic"]
+    command: ["upgrade", "head"]
+    user: "1000:1000"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  agent-migrate:
+    build:
+      context: ./services/agent-orchestrator
+      dockerfile: Dockerfile
+    environment:
+      AGENT_MIGRATION_DATABASE_URL: postgresql+asyncpg://auditmind:${POSTGRES_PASSWORD}@postgres:5432/auditmind
+    entrypoint: ["alembic"]
+    command: ["upgrade", "head"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: auditmind
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: auditmind
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auditmind"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    logging: *logging
+
+  neo4j:
+    image: neo4j:5-community
+    restart: unless-stopped
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD}
+    volumes:
+      - neo4j_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://localhost:7474 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    logging: *logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    logging: *logging
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.156.0
+    restart: unless-stopped
+    volumes:
+      - ./infra/docker/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    depends_on:
+      prometheus: { condition: service_started }
+    logging: *logging
+
+  prometheus:
+    image: prom/prometheus:v3.0.1
+    restart: unless-stopped
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--web.enable-remote-write-receiver"
+    volumes:
+      - ./infra/docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/docker/alert-rules.yml:/etc/prometheus/alert-rules.yml:ro
+      - prometheus_data:/prometheus
+    logging: *logging
+
+volumes:
+  postgres_data:
+  neo4j_data:
+  blob_storage:
+  prometheus_data:
+  caddy_data:
+  caddy_config:

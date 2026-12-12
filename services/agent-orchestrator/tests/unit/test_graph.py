@@ -19,7 +19,19 @@ from langgraph.types import Command
 
 from agent_orchestrator.application.graph import build_graph
 from agent_orchestrator.application.nodes import AgentNodes
+from agent_orchestrator.domain.entities import RetrievedChunk
 from tests.conftest import FakeApiClient, FakeLlmClient
+
+
+def _seeded_api() -> FakeApiClient:
+    """A fake API with one retrieved passage, so the retrieval node makes its
+    queued model call (Wave 2, item 4: with no passages it makes no call at
+    all, which desyncs the queued fake responses these clean-run tests rely
+    on). The passage text matches the queued draft, so the citation verifier
+    keeps it."""
+    return FakeApiClient(
+        chunks=[RetrievedChunk(chunk_id="c1", document_id="d1", text="a cited draft", rank=0.5)]
+    )
 
 
 def _config(thread_id: str) -> dict[str, dict[str, str]]:
@@ -43,7 +55,7 @@ def _clean_run_llm() -> FakeLlmClient:
 
 
 async def test_a_clean_run_pauses_at_the_hitl_interrupt() -> None:
-    nodes = AgentNodes(_clean_run_llm(), FakeApiClient(), default_model="fast-model")
+    nodes = AgentNodes(_clean_run_llm(), _seeded_api(), default_model="fast-model")
     graph = build_graph(nodes, checkpointer=InMemorySaver(), max_replans=2)
     config = _config("run-clean")
 
@@ -56,7 +68,7 @@ async def test_a_clean_run_pauses_at_the_hitl_interrupt() -> None:
 
 
 async def test_approving_the_hitl_interrupt_runs_report_generation_to_completion() -> None:
-    nodes = AgentNodes(_clean_run_llm(), FakeApiClient(), default_model="fast-model")
+    nodes = AgentNodes(_clean_run_llm(), _seeded_api(), default_model="fast-model")
     graph = build_graph(nodes, checkpointer=InMemorySaver(), max_replans=2)
     config = _config("run-approve")
     await graph.ainvoke(_initial_state("run-approve"), config)
@@ -70,7 +82,7 @@ async def test_approving_the_hitl_interrupt_runs_report_generation_to_completion
 
 
 async def test_rejecting_the_hitl_interrupt_ends_without_a_report() -> None:
-    nodes = AgentNodes(_clean_run_llm(), FakeApiClient(), default_model="fast-model")
+    nodes = AgentNodes(_clean_run_llm(), _seeded_api(), default_model="fast-model")
     graph = build_graph(nodes, checkpointer=InMemorySaver(), max_replans=2)
     config = _config("run-reject")
     await graph.ainvoke(_initial_state("run-reject"), config)
