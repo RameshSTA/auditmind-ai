@@ -5,7 +5,7 @@
  * drill-down (every transaction paid to one vendor). Reads Neo4j through the API's
  * knowledge_graph endpoints; nothing here is a mock graph visualization standing in for real data.
  */
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { bffGet, bffPost } from "@/lib/client-api";
@@ -17,9 +17,12 @@ import type {
 } from "@/lib/types";
 import { useToast } from "@/components/Toast";
 import { ErrorNotice, SkeletonTable } from "@/components/ui";
+import { KnowledgeGraphCanvas } from "@/components/KnowledgeGraphCanvas";
 
 export function KnowledgeGraphPanel({ engagementId }: { engagementId: string }) {
   const [selectedVendorId, setSelectedVendorId] = useState<string | null>(null);
+  const [focusLabel, setFocusLabel] = useState<string | null>(null);
+  const networkRef = useRef<HTMLElement | null>(null);
   const queryClient = useQueryClient();
   const toast = useToast();
   const vendorsKey = ["kg-vendors", engagementId];
@@ -94,7 +97,16 @@ export function KnowledgeGraphPanel({ engagementId }: { engagementId: string }) 
                       .join(", ") || "—"}
                   </td>
                   <td>
-                    <button className="btn" onClick={() => setSelectedVendorId(vendor.id)}>
+                    <button
+                      className="btn"
+                      onClick={() => {
+                        setSelectedVendorId(vendor.id);
+                        // Fly the 3D graph to this vendor, then bring the graph into view — the
+                        // vendor's transaction table opens just below it.
+                        setFocusLabel(vendor.name);
+                        networkRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                      }}
+                    >
                       View network
                     </button>
                   </td>
@@ -105,12 +117,26 @@ export function KnowledgeGraphPanel({ engagementId }: { engagementId: string }) 
         ) : null}
       </section>
 
+      <section ref={networkRef} aria-label="Network explorer" className="panel-stack">
+        <h2>Network explorer</h2>
+        <p className="muted">
+          Every vendor, document, transaction and finding in this engagement, connected. Drag to
+          rotate, scroll to zoom, click any node to inspect it.
+        </p>
+        <KnowledgeGraphCanvas engagementId={engagementId} focusLabel={focusLabel} />
+      </section>
+
       {selectedVendorId ? (
-        <VendorNetworkSection
-          engagementId={engagementId}
-          vendorId={selectedVendorId}
-          onClose={() => setSelectedVendorId(null)}
-        />
+        <div>
+          <VendorNetworkSection
+            engagementId={engagementId}
+            vendorId={selectedVendorId}
+            onClose={() => {
+              setSelectedVendorId(null);
+              setFocusLabel(null);
+            }}
+          />
+        </div>
       ) : null}
 
       <GraphTestsSection engagementId={engagementId} />

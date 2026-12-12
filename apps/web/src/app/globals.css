@@ -1889,3 +1889,55 @@
     filter: none; background: rgb(var(--brand) / 0.1);
   }
 }
+
+/* ═════════ Knowledge graph 3D (kg3d-*) ═════════ */
+.kg3d { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+@media (min-width: 1000px) { .kg3d { grid-template-columns: minmax(0, 1fr) 15rem; } }
+.kg3d-stage {
+  position: relative; overflow: hidden; border-radius: 18px; border: 1px solid rgb(var(--line));
+  background:
+    radial-gradient(60% 70% at 50% 45%, rgb(var(--brand) / 0.10), transparent 70%),
+    radial-gradient(40% 40% at 85% 15%, rgb(139 92 246 / 0.10), transparent 70%),
+    rgb(var(--surface));
+}
+.kg3d-stage::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0.5;
+  background-image: radial-gradient(rgb(var(--ink) / 0.09) 1px, transparent 1px); background-size: 26px 26px;
+  mask-image: radial-gradient(ellipse at center, #000 30%, transparent 78%);
+  -webkit-mask-image: radial-gradient(ellipse at center, #000 30%, transparent 78%);
+}
+.kg3d-stage canvas { position: relative; display: block; }
+.kg3d-controls { position: absolute; right: 0.75rem; top: 0.75rem; display: grid; gap: 0.35rem; }
+.kg3d-controls button {
+  width: 34px; height: 34px; border-radius: 10px; font-size: 1rem; line-height: 1; cursor: pointer;
+  color: rgb(var(--ink)); background: rgb(var(--paper) / 0.9); border: 1px solid rgb(var(--line));
+  backdrop-filter: blur(6px); transition: background 140ms ease, transform 140ms ease;
+}
+.kg3d-controls button:hover { background: rgb(var(--paper)); transform: translateY(-1px); }
+.kg3d-hint { position: absolute; left: 1rem; bottom: 0.7rem; margin: 0; font-size: 0.74rem; color: rgb(var(--ink-muted)); }
+.kg3d-tip {
+  position: absolute; left: 1rem; top: 1rem; display: grid; gap: 0.1rem; max-width: 18rem; padding: 0.6rem 0.8rem;
+  border-radius: 12px; font-size: 0.8rem; background: rgb(var(--paper) / 0.95); border: 1px solid rgb(var(--line));
+  box-shadow: 0 10px 30px rgba(16, 24, 40, 0.12); pointer-events: none;
+}
+.kg3d-tip span { color: rgb(var(--ink-secondary)); text-transform: capitalize; }
+.kg3d-filters { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+.kg3d-chip {
+  display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.35rem 0.8rem; border-radius: 999px; cursor: pointer;
+  font-size: 0.85rem; color: rgb(var(--ink-secondary)); background: rgb(var(--paper)); border: 1px solid rgb(var(--line));
+  opacity: 0.6; transition: opacity 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.kg3d-chip i, .kg3d-item i { display: inline-block; width: 10px; height: 10px; border-radius: 999px; flex-shrink: 0; }
+.kg3d-chip span { color: rgb(var(--ink-muted)); font-variant-numeric: tabular-nums; }
+.kg3d-chip-on { opacity: 1; color: rgb(var(--ink)); border-color: rgb(var(--line-strong)); }
+.kg3d-source { margin-left: auto; font-size: 0.78rem; }
+.kg3d-list { display: grid; gap: 0.6rem; align-content: start; max-height: 560px; }
+.kg3d-list ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; overflow-y: auto; max-height: 500px; }
+.kg3d-item {
+  display: flex; align-items: center; gap: 0.55rem; width: 100%; padding: 0.4rem 0.6rem; border-radius: 8px; cursor: pointer;
+  text-align: left; font-size: 0.85rem; color: rgb(var(--ink)); background: transparent; border: 0;
+}
+.kg3d-item:hover { background: rgb(var(--surface)); }
+.kg3d-item-on { background: rgb(var(--brand) / 0.12); }
+.kg3d-item span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kg3d-item em { font-style: normal; font-size: 0.68rem; font-weight: 600; text-transform: uppercase; color: rgb(var(--risk-high)); }

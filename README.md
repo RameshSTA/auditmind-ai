@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=Evidline&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Enterprise%20Agentic-AI%20Audit%20Intelligence%20Platform&descAlignY=60&descSize=18&descColor=cccccc" width="100%"/>
+  <img src="https://capsule-render.vercel.app/api?type=waving&color=gradient&customColorList=6,11,20&height=200&section=header&text=Evidline&fontSize=52&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Every%20transaction%20tested.%20Every%20finding%20cited.&descAlignY=60&descSize=18&descColor=cccccc" width="100%"/>
 </div>
 
 <div align="center">
@@ -10,13 +10,13 @@
 
 <div align="center">
 
-**Version:** 0.1.0 &nbsp;·&nbsp; **Status:** Actively developed, pre-production &nbsp;·&nbsp; **Author:** [Ramesh Shrestha](https://github.com/RameshSTA)
+**Version:** 1.0.0 &nbsp;·&nbsp; **Status:** v1 — deployable ([runbook](docs/DEPLOYMENT.md) · [changelog](CHANGELOG.md) · [selling guide](docs/SELLING_EVIDLINE.md)) &nbsp;·&nbsp; **Author:** [Ramesh Shrestha](https://github.com/RameshSTA)
 
 [![Backend](https://img.shields.io/badge/Backend-FastAPI%20%2B%20Hexagonal-3b6e4d?style=for-the-badge)](#4-technology-stack)&nbsp;
 [![Frontend](https://img.shields.io/badge/Frontend-Next.js%2015%20%2B%20React%2019-1c2a4a?style=for-the-badge)](#4-technology-stack)&nbsp;
 [![Agents](https://img.shields.io/badge/Agents-LangGraph%20%2B%20LiteLLM-6b4fa0?style=for-the-badge)](#5-ai-architecture)&nbsp;
 [![Data](https://img.shields.io/badge/Data-Postgres%20%2B%20pgvector%20%2B%20Neo4j-2c5f7c?style=for-the-badge)](#12-database-design)&nbsp;
-[![Tests](https://img.shields.io/badge/Unit%20Tests-1811%20passing%20(unit%20only)-2f6f3e?style=for-the-badge)](#16-testing)&nbsp;
+[![Tests](https://img.shields.io/badge/Unit%20Tests-1840%20passing%20(unit%20only)-2f6f3e?style=for-the-badge)](#16-testing)&nbsp;
 [![License](https://img.shields.io/badge/License-Proprietary-9b6b1f?style=for-the-badge)](#21-license)
 
 </div>
