@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Menu, PanelLeft } from "lucide-react";
+import { Menu, PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 import { Providers } from "@/app/providers";
 import { Avatar } from "@/components/ui";
@@ -69,6 +69,9 @@ export function AppChrome({
   const [rayOpen, setRayOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  // Mirrors the sidebar's collapsed state (it owns it and announces changes) so the toggle can
+  // show the action it will perform: "close" while open, "open" while collapsed.
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   const hamburgerRef = useRef<HTMLButtonElement>(null);
   const avatarButtonRef = useRef<HTMLButtonElement>(null);
@@ -77,6 +80,13 @@ export function AppChrome({
   const inEngagement = engagementIdFromPathname(pathname) !== null;
   const isPublicPage =
     pathname === "/" || pathname === "/privacy" || pathname === "/terms";
+
+  useEffect(() => {
+    const onState = (event: Event) =>
+      setSidebarCollapsed(Boolean((event as CustomEvent<{ collapsed: boolean }>).detail?.collapsed));
+    window.addEventListener("auditmind:sidebar-state", onState);
+    return () => window.removeEventListener("auditmind:sidebar-state", onState);
+  }, []);
 
   // Navigating away closes the slide-over, the avatar menu, and the mobile
   // drawer; the context belongs to the page it was opened from, not the next one.
@@ -189,23 +199,27 @@ export function AppChrome({
                 aria-expanded={drawerOpen}
                 onClick={() => setDrawerOpen((open) => !open)}
               >
-                <Menu size={18} strokeWidth={1.75} aria-hidden="true" />
+                <Menu size={20} strokeWidth={1.75} aria-hidden="true" />
               </button>
               <button
                 type="button"
                 className="topbar-collapse-btn"
-                aria-label="Toggle sidebar"
-                title="Toggle sidebar"
+                aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
                 onClick={() =>
                   window.dispatchEvent(new CustomEvent("auditmind:toggle-sidebar"))
                 }
               >
-                <PanelLeft size={17} strokeWidth={1.75} aria-hidden="true" />
+                {sidebarCollapsed ? (
+                  <PanelLeftOpen size={20} strokeWidth={1.75} aria-hidden="true" />
+                ) : (
+                  <PanelLeftClose size={20} strokeWidth={1.75} aria-hidden="true" />
+                )}
               </button>
             </>
           ) : null}
-          <Link href={persona ? "/engagements" : "/"} aria-label="Evidline home">
-            <Logo />
+          <Link href={persona ? "/engagements" : "/"} aria-label="Evidline home" className="ml-1">
+            <Logo size={34} />
           </Link>
           {persona ? <CommandPalette /> : null}
           {!persona && pathname === "/" ? (
@@ -226,7 +240,7 @@ export function AppChrome({
               aria-label={rayOpen ? "Hide Ray panel" : "Show Ray panel"}
               title="Ray (context-aware for this page)"
             >
-              <RayIcon size={16} />
+              <RayIcon size={20} />
               <span>Ray</span>
             </button>
           ) : null}
@@ -336,7 +350,11 @@ export function AppChrome({
                 Close
               </button>
             </div>
-            <RayPanel engagementId={legacyRay.engagementId} pageContext={legacyRay.label} />
+            {/* The slide-over sits outside the page-content Providers, and RayPanel reads server
+                state through React Query — it needs its own provider or it crashes on open. */}
+            <Providers>
+              <RayPanel engagementId={legacyRay.engagementId} pageContext={legacyRay.label} />
+            </Providers>
           </aside>
         </>
       ) : null}

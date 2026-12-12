@@ -357,7 +357,7 @@ describe("command palette", () => {
     render(<CommandPalette />);
     expect(
       screen.getByRole("button", {
-        name: /Search data, notebooks, recents, and more/,
+        name: /Search findings, documents, vendors and pages/,
       }),
     ).toBeTruthy();
 
@@ -370,11 +370,11 @@ describe("command palette", () => {
     });
     expect(screen.getByRole("dialog", { name: "Command palette" })).toBeTruthy();
     expect(
-      screen.getByPlaceholderText("Search data, notebooks, recents, and more..."),
+      screen.getByPlaceholderText("Search findings, documents, vendors and pages…"),
     ).toBeTruthy();
 
     fireEvent.keyDown(
-      screen.getByPlaceholderText("Search data, notebooks, recents, and more..."),
+      screen.getByPlaceholderText("Search findings, documents, vendors and pages…"),
       { key: "Escape" },
     );
     expect(screen.queryByRole("dialog", { name: "Command palette" })).toBeNull();
@@ -387,11 +387,11 @@ describe("command palette", () => {
     // the chip are fixed and can never wrap.
     render(<CommandPalette />);
     const trigger = screen.getByRole("button", {
-      name: /Search data, notebooks, recents, and more/,
+      name: /Search findings, documents, vendors and pages/,
     });
     const label = trigger.querySelector(".command-trigger-label");
     expect(label).toBeTruthy();
-    expect(label?.textContent).toBe("Search data, notebooks, recents, and more...");
+    expect(label?.textContent).toBe("Search findings, documents, vendors and pages…");
     const kbd = trigger.querySelector(".kbd");
     expect(kbd).toBeTruthy();
     expect(kbd?.textContent).toBe("Ctrl K");

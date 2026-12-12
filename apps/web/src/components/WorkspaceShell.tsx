@@ -155,7 +155,7 @@ export function WorkspaceShell({
           aria-label={rayOpen ? "Hide Ray panel" : "Show Ray panel"}
           title="Ray (context-aware for this page)"
         >
-          <RayIcon size={16} />
+          <RayIcon size={20} />
           <span>Ray</span>
         </button>
       </div>

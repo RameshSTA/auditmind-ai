@@ -53,6 +53,11 @@ export function Sidebar({
   // The command palette's "Toggle sidebar" action dispatches this event —
   // the palette does not own sidebar state, so it asks instead of telling.
   // (The top bar's desktop collapse chevron dispatches the same event.)
+  // Announce the collapsed state so the top bar's toggle icon can reflect it.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("auditmind:sidebar-state", { detail: { collapsed } }));
+  }, [collapsed]);
+
   useEffect(() => {
     function onToggle() {
       setCollapsed((current) => {

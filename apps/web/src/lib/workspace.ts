@@ -234,6 +234,8 @@ export interface PaletteCommand {
   kind: "navigate" | "action";
   href?: string;
   action?: PaletteActionId;
+  /** Data results (findings, documents, vendors) show a matching icon instead of the generic arrow. */
+  icon?: "finding" | "document" | "vendor";
 }
 
 /** Every command the palette offers in an engagement: the 9 sections +

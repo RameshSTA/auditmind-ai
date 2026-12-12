@@ -37,7 +37,7 @@ from jose import jwt
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SAMPLE_DATA_DIR = REPO_ROOT / "sample-data"
-API_BASE_URL = "http://localhost:8000"
+API_BASE_URL = os.environ.get("AUDITMIND_API_URL", "http://localhost:8000")
 # Where apps/web serves the dev-auth JWKS (3100 matches docker-compose.dev-auth.yml and run.sh).
 WEB_BASE_URL = os.environ.get("AUDITMIND_WEB_URL", "http://localhost:3100")
 ENGAGEMENT_ID = "00000000-0000-0000-0000-0000000000e1"
@@ -80,7 +80,65 @@ DEV_TENANT = "auditmind-dev-tenant"
 DEV_AUDITOR_SUBJECT = "dev-auditor"
 
 
+def _prod_mode() -> bool:
+    return bool(os.environ.get("AUDITMIND_SEED_SIGNING_KEY"))
+
+
+def _prod_kid(pem: str) -> str:
+    """RFC 7638 JWK thumbprint — the same `kid` apps/web derives for its published JWKS."""
+    import base64
+
+    from cryptography.hazmat.primitives import serialization
+
+    public = serialization.load_pem_private_key(pem.encode(), password=None).public_key()
+    numbers = public.public_numbers()  # type: ignore[attr-defined]
+
+    def b64(n: int) -> str:
+        raw = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+    canonical = json.dumps(
+        {"e": b64(numbers.e), "kty": "RSA", "n": b64(numbers.n)},
+        separators=(",", ":"),
+        sort_keys=True,
+    )
+    import hashlib
+
+    digest = hashlib.sha256(canonical.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
 def mint_dev_token(
+    subject: str = DEV_AUDITOR_SUBJECT, roles: list[str] | None = None
+) -> str:
+    if _prod_mode():
+        # Production stack: sign like apps/web's mintAccessToken, using the BFF signing key the
+        # caller passes in. Subjects must be real registered users (see the seed runbook).
+        pem = os.environ["AUDITMIND_SEED_SIGNING_KEY"].replace("\\n", "\n")
+        subject = (
+            os.environ.get("AUDITMIND_SEED_REVIEWER_SUBJECT", subject)
+            if roles and "FraudAnalyst" in roles
+            else os.environ.get("AUDITMIND_SEED_AUDITOR_SUBJECT", subject)
+        )
+        now = datetime.now(tz=UTC)
+        return jwt.encode(
+            {
+                "sub": subject,
+                "aud": os.environ.get("AUDITMIND_SEED_AUDIENCE", "auditmind-api"),
+                "iss": os.environ.get("AUDITMIND_SEED_ISSUER", "auditmind-bff"),
+                "iat": now,
+                "exp": now + timedelta(minutes=30),
+                "roles": roles or ["Auditor"],
+                "tid": "auditmind",
+            },
+            pem,
+            algorithm="RS256",
+            headers={"kid": _prod_kid(pem)},
+        )
+    return _mint_dev_token(subject, roles)
+
+
+def _mint_dev_token(
     subject: str = DEV_AUDITOR_SUBJECT, roles: list[str] | None = None
 ) -> str:
     """Mints an RS256 bearer token equivalent to apps/web's mintDevToken(), for the same
@@ -111,6 +169,8 @@ def check_prerequisites(client: httpx.Client) -> None:
             "docker compose -f docker-compose.yml -f docker-compose.dev-auth.yml up -d "
             "postgres neo4j migrate api"
         )
+    if _prod_mode():
+        return
     try:
         jwks_response = httpx.get(f"{WEB_BASE_URL}/api/dev-auth/jwks.json", timeout=5)
         jwks_response.raise_for_status()
@@ -246,11 +306,19 @@ def confirm_sample_finding(client: httpx.Client, headers: dict[str, str]) -> Non
         print("  No duplicate-payment anomaly found — skipping the sample finding.")
         return
     details = duplicate.get("details") or {}
+    title = "Duplicate payment — Meridian Logistics INV-10461"
+    already = client.get(
+        f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/findings", headers=headers, timeout=30
+    )
+    already.raise_for_status()
+    if any(f["title"] == title for f in already.json()):
+        print("  Sample finding already present - skipping (safe to re-run).")
+        return
     finding = client.post(
         f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}/findings",
         headers=headers,
         json={
-            "title": "Duplicate payment — Meridian Logistics INV-10461",
+            "title": title,
             "description": (
                 f"INV-10461 (${details.get('amount')}) repeats INV-10456 for the same "
                 f"shipment and amount {details.get('days_apart')} days earlier. "
@@ -323,6 +391,54 @@ def generate_report(client: httpx.Client, headers: dict[str, str]) -> None:
     )
 
 
+def add_overview_dashboard_and_drafts(client: httpx.Client, headers: dict[str, str]) -> None:
+    """Gives the demo a populated overview: one draft finding per other anomaly type the scan
+    found (left as drafts — they still need a second person's sign-off) and a four-widget
+    dashboard. Skipped when a dashboard already exists, so re-running the seed is harmless."""
+    base = f"{API_BASE_URL}/v1/engagements/{ENGAGEMENT_ID}"
+    existing = client.get(f"{base}/dashboards", headers=headers, timeout=30)
+    existing.raise_for_status()
+    if existing.json():
+        print("  Overview dashboard already present - skipping.")
+        return
+    anomalies = client.get(f"{base}/anomalies", headers=headers, timeout=30)
+    anomalies.raise_for_status()
+    seen: set[str] = {"duplicate_payment"}
+    for anomaly in anomalies.json():
+        kind = anomaly["anomaly_type"]
+        if kind in seen or len(seen) > 5:
+            continue
+        seen.add(kind)
+        label = kind.replace("_", " ")
+        client.post(
+            f"{base}/findings",
+            headers=headers,
+            json={
+                "title": f"{label.capitalize()} - requires review",
+                "description": (
+                    f"The anomaly scan flagged a {label} pattern "
+                    f"(severity {anomaly['severity']}). Review the supporting transactions "
+                    "and cite evidence before this finding is signed off."
+                ),
+                "severity": anomaly["severity"],
+            },
+            timeout=30,
+        ).raise_for_status()
+    widgets = [
+        {"type": "trends", "title": "Activity by month"},
+        {"type": "heatmap", "title": "Anomalies by type and severity"},
+        {"type": "vendor_network", "title": "Busiest vendors"},
+        {"type": "top_findings", "title": "Top findings"},
+    ]
+    client.post(
+        f"{base}/dashboards",
+        headers=headers,
+        json={"name": "Engagement overview", "widgets": widgets},
+        timeout=30,
+    ).raise_for_status()
+    print(f"  Added {len(seen) - 1} draft findings and the overview dashboard.")
+
+
 def main() -> None:
     with httpx.Client() as client:
         check_prerequisites(client)
@@ -346,6 +462,7 @@ def main() -> None:
         )
         confirm_sample_finding(client, headers)
         generate_report(client, headers)
+        add_overview_dashboard_and_drafts(client, headers)
 
     print("Done. Sample data is seeded on engagement", ENGAGEMENT_ID)
 

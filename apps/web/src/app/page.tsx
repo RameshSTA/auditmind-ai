@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 
 import { Reveal, StatCounter } from "@/components/Reveal";
+import { Tilt } from "@/components/Tilt";
 import { getSessionPersona } from "@/server/session";
 
 /**
@@ -203,51 +204,63 @@ export default async function LandingPage() {
             </div>
           </div>
 
-          <div
-            className="lp2-product fade-in-up"
-            style={{ "--stagger": "260ms" } as React.CSSProperties}
-            role="img"
-            aria-label={`Preview of a finding: duplicate payment to ${MERIDIAN_STORY.vendor}, ${MERIDIAN_STORY.amount}, cited to two invoices and awaiting human sign-off`}
-          >
-            <div className="lp2-product-bar" aria-hidden="true">
-              <i /> <i /> <i />
-              <span>Findings · {MERIDIAN_STORY.vendor}</span>
-            </div>
-            <div className="lp2-product-body" aria-hidden="true">
-              <div className="lp2-row-head">
-                <span className="lp2-chip lp2-chip-high">High</span>
-                <span className="lp2-row-title">Duplicate payment</span>
-                <span className="lp2-amount">{MERIDIAN_STORY.amount}</span>
+          <div className="fade-in-up" style={{ "--stagger": "260ms" } as React.CSSProperties}>
+            <Tilt>
+              <div className="lp2-float lp2-float-a" aria-hidden="true">
+                <ShieldCheck size={16} /> Four-eyes enforced
               </div>
-              <p className="lp2-row-text">
-                The same shipment was invoiced twice, {MERIDIAN_STORY.gapDays}. Flagged by the
-                duplicate-payment rule and confirmed against the vendor graph.
-              </p>
-              <div className="lp2-cites">
-                <span className="lp2-cite">
-                  <FileCheck2 size={13} /> {MERIDIAN_STORY.firstInvoice}
-                </span>
-                <span className="lp2-cite">
-                  <FileCheck2 size={13} /> {MERIDIAN_STORY.secondInvoice}
-                </span>
-                <span className="lp2-cite lp2-cite-rule">
-                  <ScanSearch size={13} /> Duplicate rule
-                </span>
+              <div className="lp2-float lp2-float-b" aria-hidden="true">
+                <span className="lp2-float-amount">{MERIDIAN_STORY.amount}</span> recoverable
               </div>
-              <div className="lp2-steps">
-                <span className="lp2-step lp2-step-done">
-                  <Check size={12} /> Detected
-                </span>
-                <span className="lp2-step-line" />
-                <span className="lp2-step lp2-step-done">
-                  <Check size={12} /> Cited
-                </span>
-                <span className="lp2-step-line" />
-                <span className="lp2-step lp2-step-wait">
-                  <span className="lp2-step-pulse" /> Awaiting sign-off
-                </span>
+              <div className="lp2-float lp2-float-c" aria-hidden="true">
+                <Link2 size={15} /> 2 sources cited
               </div>
-            </div>
+              <div
+                className="lp2-product"
+                role="img"
+                aria-label={`Preview of a finding: duplicate payment to ${MERIDIAN_STORY.vendor}, ${MERIDIAN_STORY.amount}, cited to two invoices and awaiting human sign-off`}
+              >
+                <div className="lp2-product-bar" aria-hidden="true">
+                  <i /> <i /> <i />
+                  <span>Findings · {MERIDIAN_STORY.vendor}</span>
+                </div>
+                <div className="lp2-product-body" aria-hidden="true">
+                  <div className="lp2-row-head">
+                    <span className="lp2-chip lp2-chip-high">High</span>
+                    <span className="lp2-row-title">Duplicate payment</span>
+                    <span className="lp2-amount">{MERIDIAN_STORY.amount}</span>
+                  </div>
+                  <p className="lp2-row-text">
+                    The same shipment was invoiced twice, {MERIDIAN_STORY.gapDays}. Flagged by the
+                    duplicate-payment rule and confirmed against the vendor graph.
+                  </p>
+                  <div className="lp2-cites">
+                    <span className="lp2-cite">
+                      <FileCheck2 size={13} /> {MERIDIAN_STORY.firstInvoice}
+                    </span>
+                    <span className="lp2-cite">
+                      <FileCheck2 size={13} /> {MERIDIAN_STORY.secondInvoice}
+                    </span>
+                    <span className="lp2-cite lp2-cite-rule">
+                      <ScanSearch size={13} /> Duplicate rule
+                    </span>
+                  </div>
+                  <div className="lp2-steps">
+                    <span className="lp2-step lp2-step-done">
+                      <Check size={12} /> Detected
+                    </span>
+                    <span className="lp2-step-line" />
+                    <span className="lp2-step lp2-step-done">
+                      <Check size={12} /> Cited
+                    </span>
+                    <span className="lp2-step-line" />
+                    <span className="lp2-step lp2-step-wait">
+                      <span className="lp2-step-pulse" /> Awaiting sign-off
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </Tilt>
           </div>
         </div>
       </section>

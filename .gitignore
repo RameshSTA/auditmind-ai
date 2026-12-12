@@ -42,3 +42,4 @@ apps/api/uv-*.whl
 .env.prod
 .env
 backups/
+.demo-credentials

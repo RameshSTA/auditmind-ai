@@ -53,6 +53,7 @@ export function LoginForm({
         )}
       </div>
 
+      {demoEmails.length > 0 ? (
       <div className="mt-4 text-center">
         <button
           type="button"
@@ -75,6 +76,7 @@ export function LoginForm({
           </div>
         ) : null}
       </div>
+      ) : null}
 
       <div className="mt-4 flex items-center justify-center gap-4 text-xs">
         <Link href="/privacy" className="muted no-underline hover:underline">

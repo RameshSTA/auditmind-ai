@@ -29,9 +29,14 @@ export default async function LoginPage({
   if (existing) redirect("/engagements");
   const { intent } = await searchParams;
 
-  const demoEmails = DEV_PERSONAS.filter((p) => p.id !== "outsider").map(
-    (p) => `${p.subject}@example.dev`,
-  );
+  // The published demo logins exist only where seed_dev.py has run (local dev). On a real
+  // deployment they would be a dead end at best and a known password at worst, so the box is
+  // offered only in dev-auth mode or when an operator opts in with AUDITMIND_SHOW_DEMO_ACCOUNTS=1.
+  const showDemoAccounts =
+    process.env.AUDITMIND_DEV_AUTH === "1" || process.env.AUDITMIND_SHOW_DEMO_ACCOUNTS === "1";
+  const demoEmails = showDemoAccounts
+    ? DEV_PERSONAS.filter((p) => p.id !== "outsider").map((p) => `${p.subject}@example.dev`)
+    : [];
 
   return (
     <div className="login-screen-inner">
