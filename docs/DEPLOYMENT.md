@@ -40,6 +40,10 @@ Open **only** ports 80 and 443 (plus SSH) in the firewall.
 7. **Private deployment?** Set `SELF_SIGNUP_ENABLED=false` in `.env.prod` and re-run step 4, otherwise
    anyone who finds the URL can create an account in your workspace.
 
+Optional demo data (sales demos / pilots only — never on a client's real workspace):
+`scripts/deploy/seed-demo.sh https://app.example.com` loads 18 documents, 170 transactions, findings and a dashboard
+and writes two demo logins to `.demo-credentials`.
+
 Optional: set `ANTHROPIC_API_KEY` in `.env.prod` to enable Ray's AI answers and the investigation agents, then
 `docker compose -f docker-compose.prod.yml --env-file .env.prod up -d agent-orchestrator`. Without it, Ray shows
 "AI model not connected" and everything else keeps working.
