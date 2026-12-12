@@ -26,6 +26,9 @@ BFF_AUDIENCE=auditmind-api
 # Self-service signup joins ONE shared workspace. true = anyone with the URL can create an account;
 # set false for a private deployment once your people have accounts.
 SELF_SIGNUP_ENABLED=true
+# Skills library, MLOps experiments/model registry and sub-agents (the sidebar links to them).
+# Set false to hide those surfaces; their pages will then show "not available".
+EXPERIMENTAL_FEATURES=true
 # Passkeys bind to your domain: set to the bare domain and its exact https origin.
 WEBAUTHN_RP_ID=$RP_ID
 WEBAUTHN_ORIGIN=$ORIGIN

@@ -1688,3 +1688,12 @@
 @media (min-width: 720px) { .public-nav { display: flex; } }
 .public-nav a { color: rgb(var(--ink-secondary)); text-decoration: none; }
 .public-nav a:hover { color: rgb(var(--ink)); }
+
+/* Native file picker button, matched to .btn so uploads don't look like a different app. */
+.eng-page input[type="file"] { font-size: 0.875rem; color: rgb(var(--ink-secondary)); }
+.eng-page input[type="file"]::file-selector-button {
+  margin-right: 0.75rem; cursor: pointer; border-radius: 8px; padding: 0.45rem 0.9rem;
+  font-size: 0.875rem; font-weight: 500; color: rgb(var(--ink));
+  background: rgb(var(--paper)); border: 1px solid rgb(var(--line-strong));
+}
+.eng-page input[type="file"]::file-selector-button:hover { background: rgb(var(--surface)); }
