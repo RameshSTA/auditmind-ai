@@ -1843,49 +1843,49 @@
    of them the design-system look at zero specificity, so anything with a class (.btn, .field,
    utilities) still wins and nothing already styled changes. */
 @layer components {
-  .eng-page :where(form) { display: grid; gap: 1rem; max-width: 46rem; }
-  .eng-page :where(form > h3, form > h2) { margin: 0; }
-  .eng-page :where(label:not([class])) {
+  :where(.eng-page) :where(form:not([class])) { display: grid; gap: 1rem; max-width: 46rem; }
+  :where(.eng-page) :where(form:not([class]) > h3, form:not([class]) > h2) { margin: 0; }
+  :where(.eng-page) :where(label:not([class])) {
     display: flex; flex-direction: column; gap: 0.35rem;
     font-size: 0.85rem; font-weight: 500; color: rgb(var(--ink-secondary));
   }
-  .eng-page :where(label:not([class]):has(> input[type="checkbox"], > input[type="radio"])) {
+  :where(.eng-page) :where(label:not([class]):has(> input[type="checkbox"], > input[type="radio"])) {
     flex-direction: row; align-items: center; gap: 0.55rem;
     font-weight: 400; font-size: 0.92rem; color: rgb(var(--ink)); cursor: pointer;
   }
-  .eng-page :where(fieldset:not([class])) {
+  :where(.eng-page) :where(fieldset:not([class])) {
     display: flex; flex-wrap: wrap; gap: 0.6rem 1.4rem; margin: 0;
     padding: 0.9rem 1.1rem 1rem; border: 1px solid rgb(var(--line)); border-radius: 12px;
   }
-  .eng-page :where(fieldset:not([class]) > legend) {
+  :where(.eng-page) :where(fieldset:not([class]) > legend) {
     padding: 0 0.4rem; font-size: 0.8rem; font-weight: 600; color: rgb(var(--ink-secondary));
   }
-  .eng-page :where(input:not([class]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select:not([class]), textarea:not([class])) {
+  :where(.eng-page) :where(input:not([class]):not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]), select:not([class]), textarea:not([class])) {
     width: 100%; max-width: 30rem; padding: 0.55rem 0.8rem; font: inherit; font-size: 0.92rem;
     color: rgb(var(--ink)); background: rgb(var(--paper));
     border: 1px solid rgb(var(--line-strong)); border-radius: 10px;
     transition: border-color 140ms ease, box-shadow 140ms ease;
   }
-  .eng-page :where(textarea:not([class])) { min-height: 6rem; max-width: 46rem; resize: vertical; }
-  .eng-page :where(input:not([class]), select:not([class]), textarea:not([class])):focus {
+  :where(.eng-page) :where(textarea:not([class])) { min-height: 6rem; max-width: 46rem; resize: vertical; }
+  :where(.eng-page) :where(input:not([class]), select:not([class]), textarea:not([class])):focus {
     outline: none; border-color: rgb(var(--brand)); box-shadow: 0 0 0 3px rgb(var(--brand) / 0.18);
   }
-  .eng-page :where(input:not([class])::placeholder, textarea:not([class])::placeholder) { color: rgb(var(--ink-muted)); }
+  :where(.eng-page) :where(input:not([class])::placeholder, textarea:not([class])::placeholder) { color: rgb(var(--ink-muted)); }
   /* Primary action: a bare submit/standalone button. */
-  .eng-page :where(button:not([class])) {
+  :where(.eng-page) :where(button:not([class])) {
     justify-self: start; padding: 0.55rem 1.1rem; font: inherit; font-size: 0.9rem; font-weight: 600;
     color: #fff; background: rgb(var(--brand)); border: 0; border-radius: 10px; cursor: pointer;
     transition: filter 140ms ease, transform 140ms ease;
   }
-  .eng-page :where(button:not([class]):hover:not(:disabled)) { filter: brightness(1.08); }
-  .eng-page :where(button:not([class]):active:not(:disabled)) { transform: translateY(1px); }
-  .eng-page :where(button:not([class]):disabled) { opacity: 0.45; cursor: not-allowed; }
+  :where(.eng-page) :where(button:not([class]):hover:not(:disabled)) { filter: brightness(1.08); }
+  :where(.eng-page) :where(button:not([class]):active:not(:disabled)) { transform: translateY(1px); }
+  :where(.eng-page) :where(button:not([class]):disabled) { opacity: 0.45; cursor: not-allowed; }
   /* Row actions inside tables read as quiet text actions, not a wall of filled buttons. */
-  .eng-page :where(td button:not([class]), li button:not([class])) {
+  :where(.eng-page) :where(td button:not([class]), li button:not([class])) {
     padding: 0.2rem 0.55rem; font-size: 0.82rem; font-weight: 500;
     color: rgb(var(--brand)); background: transparent; border-radius: 8px;
   }
-  .eng-page :where(td button:not([class]):hover:not(:disabled), li button:not([class]):hover:not(:disabled)) {
+  :where(.eng-page) :where(td button:not([class]):hover:not(:disabled), li button:not([class]):hover:not(:disabled)) {
     filter: none; background: rgb(var(--brand) / 0.1);
   }
 }

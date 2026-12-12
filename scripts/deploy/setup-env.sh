@@ -32,7 +32,8 @@ EXPERIMENTAL_FEATURES=true
 # Passkeys bind to your domain: set to the bare domain and its exact https origin.
 WEBAUTHN_RP_ID=$RP_ID
 WEBAUTHN_ORIGIN=$ORIGIN
-# Optional: LLM provider key for the agent (Ray). Leave empty to run without AI features.
-AGENT_LLM_API_KEY=
+# Optional: Anthropic API key for Ray and the agents. Leave empty to run without AI answers
+# (everything else — uploads, risk scoring, findings, reports — works without it).
+ANTHROPIC_API_KEY=
 EOF
 echo "Wrote $OUT (mode 600). Site address: $SITE"

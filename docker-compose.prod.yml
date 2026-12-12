@@ -136,7 +136,10 @@ services:
       AGENT_DATABASE_APP_USER: auditmind_app
       AGENT_DATABASE_APP_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
       AGENT_CORE_API_BASE_URL: http://api:8000
-      AGENT_LLM_API_KEY: ${AGENT_LLM_API_KEY:-}
+      # The model gateway (config/litellm.yaml) reads the provider's own variable, so that is what
+      # must reach the container. AGENT_LLM_API_KEY mirrors it for the service's readiness check.
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AGENT_LLM_API_KEY: ${ANTHROPIC_API_KEY:-}
     security_opt: ["no-new-privileges:true"]
     depends_on:
       postgres: { condition: service_healthy }

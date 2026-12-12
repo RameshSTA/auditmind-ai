@@ -40,7 +40,9 @@ Open **only** ports 80 and 443 (plus SSH) in the firewall.
 7. **Private deployment?** Set `SELF_SIGNUP_ENABLED=false` in `.env.prod` and re-run step 4, otherwise
    anyone who finds the URL can create an account in your workspace.
 
-Optional: set `AGENT_LLM_API_KEY` in `.env.prod` to enable Ray's AI features.
+Optional: set `ANTHROPIC_API_KEY` in `.env.prod` to enable Ray's AI answers and the investigation agents, then
+`docker compose -f docker-compose.prod.yml --env-file .env.prod up -d agent-orchestrator`. Without it, Ray shows
+"AI model not connected" and everything else keeps working.
 
 ## Run it locally on a Mac first
 
